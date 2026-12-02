@@ -228,7 +228,8 @@ function renderHistory() {
   $("countHistory").textContent = data.valuations.length;
 
   $("historyBody").innerHTML = rows.map(v => {
-    const cost = v.quantity != null && v.avg_purchase_price != null ? v.quantity * v.avg_purchase_price : null;
+    const cost = v.quantity != null && v.avg_purchase_price != null ? v.quantity * v.avg_purchase_price
+      : v.invested_original != null ? Number(v.invested_original) : null;
     const unrealized = cost != null && v.current_value_original != null ? v.current_value_original - cost : null;
     const pct = cost ? unrealized / cost * 100 : null;
     const ccy = v.currency || "";
@@ -411,18 +412,32 @@ function recomputeChf() {
   recomputeSummary();
 }
 
+// With units and an average price, what was put in is known (units x average price);
+// otherwise it's typed in, e.g. the deposits into a cash fund or pension plan.
+function syncInvested() {
+  const q = num("valQuantity"), avg = num("valAvgPrice");
+  const fromHoldings = q != null && avg != null;
+  const input = $("valInvested");
+  input.readOnly = fromHoldings;
+  input.classList.toggle("computed", fromHoldings);
+  if (fromHoldings) input.value = (q * avg).toFixed(2);
+  $("valInvestedHint").textContent = fromHoldings ? "quantity × avg. price" : "in account currency";
+}
+
 function recomputeSummary() {
-  const q = num("valQuantity"), avg = num("valAvgPrice"), orig = num("valOriginal");
+  syncInvested();
+  const orig = num("valOriginal") ?? (accountCurrency(Number($("valAccount").value)) === "CHF" ? num("valChf") : null);
+  const cost = num("valInvested");
   const el = $("valSummary");
-  if (q == null || avg == null || orig == null) { el.textContent = ""; return; }
-  const cost = q * avg, pnl = orig - cost, pct = cost ? pnl / cost * 100 : 0;
+  if (cost == null || orig == null) { el.textContent = ""; return; }
+  const pnl = orig - cost, pct = cost ? pnl / cost * 100 : 0;
   const ccy = accountCurrency(Number($("valAccount").value));
-  el.innerHTML = `Cost basis ${fmt(cost)} ${esc(ccy)} · Unrealised P&amp;L <span class="change ${pnl >= 0 ? "up" : "down"}">${signed(pnl, 2)}</span> · Return <span class="change ${pnl >= 0 ? "up" : "down"}">${signed(pct, 1)}%</span>`;
+  el.innerHTML = `Put in ${fmt(cost)} ${esc(ccy)} · Growth <span class="change ${pnl >= 0 ? "up" : "down"}">${signed(pnl, 2)}</span> · Return <span class="change ${pnl >= 0 ? "up" : "down"}">${signed(pct, 1)}%</span>`;
 }
 
 ["valQuantity", "valPrice"].forEach(id => $(id).addEventListener("input", recomputeOriginal));
 ["valOriginal", "valFx"].forEach(id => $(id).addEventListener("input", recomputeChf));
-$("valAvgPrice").addEventListener("input", recomputeSummary);
+["valAvgPrice", "valInvested", "valChf"].forEach(id => $(id).addEventListener("input", recomputeSummary));
 $("valAccount").addEventListener("change", onAccountChanged);
 
 $("valFxFetch").onclick = async () => {
@@ -458,6 +473,7 @@ function openValueDialog({ account = null, valuation = null } = {}) {
   $("valAvgPrice").value = previous?.avg_purchase_price ?? "";
   $("valFx").value = previous?.exchange_rate_to_chf ?? "";
   $("valRealized").value = previous?.realized_pnl ?? "";
+  $("valInvested").value = previous?.invested_original ?? "";   // deposits change rarely: carry it over
   $("valOriginal").value = valuation ? (valuation.current_value_original ?? "") : "";
   $("valChf").value = valuation ? valuation.current_value_chf : "";
   $("valNote").value = valuation?.note || "";
@@ -495,6 +511,7 @@ $("valueForm").onsubmit = async e => {
     exchange_rate_to_chf: num("valFx"),
     current_value_chf: num("valChf"),
     realized_pnl: num("valRealized") ?? 0,
+    invested_original: num("valInvested"),
     source: "manual",
     note: $("valNote").value.trim() || null,
   };

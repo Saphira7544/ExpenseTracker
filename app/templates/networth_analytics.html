@@ -18,6 +18,21 @@
     <div class="chart-box tall"><canvas id="netWorthChart" aria-label="Net worth over time"></canvas></div>
   </div>
 
+  <div class="card wide" id="performanceCard">
+    <h2>Money put in vs growth</h2>
+    <p class="card-hint">What you put into each investment and what it has grown by. Positions use quantity × average purchase price;
+      other accounts use the "money put in so far" recorded with their value. Growth is in each account's own currency (exchange-rate moves aren't counted as growth).</p>
+    <div class="perf-tiles" id="perfTiles"></div>
+    <div class="perf-layout">
+      <div class="table-scroll"><table class="perf-table" id="perfTable"></table></div>
+      <div>
+        <p class="perf-chart-title">Over time</p>
+        <div class="chart-box"><canvas id="performanceChart" aria-label="Money put in and growth over time"></canvas></div>
+      </div>
+    </div>
+    <p class="perf-missing" id="perfMissing" hidden></p>
+  </div>
+
   <div class="card">
     <h2>Allocation by asset category</h2>
     <p class="card-hint">Latest value of each account, grouped by category.</p>

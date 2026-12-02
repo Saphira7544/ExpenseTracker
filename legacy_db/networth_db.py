@@ -117,6 +117,12 @@ def create_networth_tables():
             ALTER TABLE networth_valuations
             ADD COLUMN IF NOT EXISTS realized_pnl FLOAT DEFAULT 0
         """))
+        # Money put in so far (account currency), for accounts without units and an
+        # average price (cash funds, pension plans): what the value is compared with.
+        conn.execute(text("""
+            ALTER TABLE networth_valuations
+            ADD COLUMN IF NOT EXISTS invested_original FLOAT
+        """))
 
         conn.commit()
         print("✅ Net worth tables ready")

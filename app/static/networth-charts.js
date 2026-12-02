@@ -107,6 +107,81 @@ function renderTiles(trend, investments) {
     document.getElementById('tiles').innerHTML = tiles.join('');
 }
 
+// ---------- money put in vs growth ----------
+
+const PUT_IN = '#94a3b8';
+const GROWTH = '#16a34a';
+const LOSS = '#dc2626';
+
+function growthText(chf, pct) {
+    const cls = chf >= 0 ? 'up' : 'down';
+    return `<span class="change ${cls}">${nwSigned(chf)}</span>${pct != null ? ` <span class="perf-pct ${cls}">${nwSigned(pct, 1)}%</span>` : ''}`;
+}
+
+function renderPerformance(perf) {
+    const t = perf.totals;
+    const any = perf.institutions.length > 0;
+    document.getElementById('perfTiles').innerHTML = any ? `
+        <div class="perf-tile"><div class="label">Put in</div><div class="value">${nwChf(t.put_in_chf)}</div></div>
+        <div class="perf-tile"><div class="label">Worth now</div><div class="value">${nwChf(t.value_chf)}</div></div>
+        <div class="perf-tile"><div class="label">Growth</div><div class="value">${growthText(t.growth_chf, t.growth_pct)}</div></div>
+        <div class="perf-tile"><div class="label">Realised P&amp;L</div><div class="value">${t.realised_chf ? growthText(t.realised_chf, null) : '<span class="muted">none yet</span>'}</div></div>` : '';
+
+    const head = `<thead><tr><th>Investment</th><th class="num">Put in</th><th class="num">Worth now</th><th class="num">Growth</th><th class="num">Realised</th></tr></thead>`;
+    const line = (r, cls = '') => `
+        <tr class="${cls}">
+            <td>${cls ? `<strong>${esc(r.institution)}</strong>` : `${esc(r.account_name)} <span class="perf-asof">${esc(nwDate(r.as_of))}</span>`}</td>
+            <td class="num">${nwChf(r.put_in_chf)}</td>
+            <td class="num">${nwChf(r.value_chf)}</td>
+            <td class="num">${growthText(r.growth_chf, r.growth_pct)}</td>
+            <td class="num">${r.realised_chf ? nwSigned(r.realised_chf) : '<span class="muted">—</span>'}</td>
+        </tr>`;
+    document.getElementById('perfTable').innerHTML = any
+        ? head + '<tbody>' + perf.institutions.map(g =>
+            line(g, 'perf-group') + (g.accounts.length > 1 ? g.accounts.map(r => line(r)).join('') : '')).join('') + '</tbody>'
+        : '<tr><td class="empty-state">Nothing to compare yet: record values with a quantity and average price, or with the money you put in.</td></tr>';
+
+    const missing = document.getElementById('perfMissing');
+    missing.hidden = !perf.missing.length;
+    missing.innerHTML = perf.missing.length
+        ? `<i class="fa-solid fa-circle-info"></i> Not included yet, because there's no "money put in so far": ${perf.missing.map(m => `<strong>${esc(m.account_name)}</strong> (${nwChf(m.value_chf)})`).join(', ')}.
+           Add it on the <a href="/networth">Net Worth</a> page by editing the account's latest value.`
+        : '';
+
+    destroyChart('performance');
+    const h = perf.history;
+    if (h.length < 1) return emptyChart('performanceChart', 'No history yet.');
+    const pts = key => h.map(r => ({ x: toTime(r.date), y: r[key] }));
+    registerChart('performance', new Chart(document.getElementById('performanceChart'), {
+        type: 'line',
+        data: {
+            datasets: [
+                { label: 'Put in', data: pts('put_in_chf'), borderColor: PUT_IN, backgroundColor: PUT_IN + '55', fill: 'origin', borderWidth: 2, pointRadius: 3 },
+                { label: 'Worth', data: pts('value_chf'), borderColor: GROWTH, backgroundColor: GROWTH + '33', fill: '-1', borderWidth: 2, pointRadius: 3 },
+            ],
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { position: 'bottom' },
+                tooltip: {
+                    callbacks: {
+                        title: timeTitle,
+                        label: moneyTooltip,
+                        footer: items => {
+                            const r = h[items[0].dataIndex];
+                            return `Growth: ${nwSigned(r.growth_chf)} CHF`;
+                        },
+                    },
+                },
+            },
+            scales: { x: timeAxis(pts('value_chf')), y: { ...axisMoney, beginAtZero: true } },
+        },
+    }));
+}
+
 // ---------- charts ----------
 
 function renderNetWorthChart(trend) {
@@ -238,6 +313,7 @@ async function loadNetWorthCharts() {
     const data = await res.json();
     const categories = lookups.asset_categories || [];   // already in Config order
     renderTiles(data.networth_trend, data.investment_trend);
+    renderPerformance(data.performance);
     renderNetWorthChart(data.networth_trend);
     renderAllocation(data.asset_allocation, categories);
     renderInstitutions(data.institution_allocation);

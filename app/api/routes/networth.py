@@ -73,6 +73,7 @@ class ValuationPayload(BaseModel):
     exchange_rate_to_chf: Optional[float] = None
     current_value_chf: float
     realized_pnl: Optional[float] = 0
+    invested_original: Optional[float] = None   # money put in so far, account currency
     source: Optional[str] = "manual"
     note: Optional[str] = None
 

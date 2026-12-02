@@ -278,7 +278,7 @@ function rowHtml(tx) {
       : `<span class="icon-slot"></span>`;
 
   const expand = isSplit
-    ? `<button class="expand-btn" data-id="${id}" aria-expanded="${expandedIds.has(tx.transactionid)}" title="Show the split">
+    ? `<button class="expand-btn" data-id="${id}" aria-expanded="${isOpen(tx.transactionid)}" title="Show the split">
          <i class="fa-solid fa-angle-down"></i></button>`
     : "";
 
@@ -394,6 +394,13 @@ async function loadTransactions() {
 
   updatePaginationUI();
 
+  // With a category or text filter, splits open by themselves to show which part matched.
+  partFilter = { category: category === "Uncategorized" ? "" : category, search: search.trim().toLowerCase() };
+  autoOpenIds.clear();
+  if (partFilter.category || partFilter.search) {
+    rows.filter(tx => tx.category === "Split").forEach(tx => autoOpenIds.add(tx.transactionid));
+  }
+
   const tbody = document.getElementById("txBody");
   tbody.innerHTML = "";
   rowsById = new Map(rows.map(tx => [tx.transactionid, tx]));
@@ -403,7 +410,7 @@ async function loadTransactions() {
     tr.dataset.id = tx.transactionid;
     tr.innerHTML = rowHtml(tx);
     tbody.appendChild(tr);
-    if (expandedIds.has(tx.transactionid)) showSplitParts(tx);   // stays open after a refresh
+    if (isOpen(tx.transactionid)) showSplitParts(tx);   // stays open after a refresh
   });
   if (!rows.length) {
     tbody.innerHTML = `<tr><td colspan="${COLUMN_COUNT}" class="empty-state">No transactions match these filters.</td></tr>`;
@@ -442,7 +449,11 @@ document.getElementById("txBody").addEventListener("click", async (e) => {
   if (!btn) return;
   const id = btn.dataset.id;
 
-  if (btn.classList.contains("expand-btn")) {
+  if (btn.classList.contains("show-all-parts")) {
+    expandedIds.add(id);
+    removeSplitRows(document.querySelector(`#txBody tr[data-id="${CSS.escape(id)}"]`));
+    showSplitParts(rowsById.get(id));
+  } else if (btn.classList.contains("expand-btn")) {
     toggleSplitParts(rowsById.get(id));
   } else if (btn.classList.contains("edit-split-btn")) {
     openSplitDialog(rowsById.get(id), await fetchSplitParts(id, true));
@@ -707,6 +718,17 @@ document.addEventListener("keydown", e => {
 // ---------- Viewing a split (expand row) ----------
 
 const expandedIds = new Set();    // stay open across refreshes
+const autoOpenIds = new Set();    // opened by the current search/category filter
+let partFilter = { category: "", search: "" };
+
+function isOpen(id) {
+  return expandedIds.has(id) || autoOpenIds.has(id);
+}
+
+function partMatches(part) {
+  return (partFilter.category && part.category === partFilter.category)
+    || (partFilter.search && (part.note || "").toLowerCase().includes(partFilter.search));
+}
 const splitCache = new Map();     // transactionId -> parts
 
 async function fetchSplitParts(id, fresh = false) {
@@ -719,7 +741,10 @@ async function fetchSplitParts(id, fresh = false) {
 
 // One sub-row per part, lined up with the table: note under Description,
 // category under Category, amount under Amount.
-function splitPartRows(tx, parts) {
+// Opened by a filter (not by you): only the parts that match, and a way to see the rest.
+function splitPartRows(tx, parts, onlyMatching = false) {
+  const hidden = onlyMatching ? parts.filter(p => !partMatches(p)).length : 0;
+  if (onlyMatching) parts = parts.filter(partMatches);
   if (!parts.length) {
     return `<tr class="split-detail last"><td colspan="3"></td><td colspan="${COLUMN_COUNT - 3}" class="small-muted">No parts found for this split.</td></tr>`;
   }
@@ -729,7 +754,7 @@ function splitPartRows(tx, parts) {
     const note = (p.note === REMAINDER_NOTE ? '<span class="small-muted">what was left</span>' : esc(p.note || ""))
       + countsInTag(p.counts_in);
     return `
-      <tr class="split-detail${i === parts.length - 1 ? " last" : ""}">
+      <tr class="split-detail${i === parts.length - 1 ? " last" : ""}${partMatches(p) ? " part-match" : ""}">
         <td colspan="3"></td>
         <td class="split-guide"></td>
         <td><div class="split-part-note">${note}</div></td>
@@ -738,7 +763,10 @@ function splitPartRows(tx, parts) {
         <td class="col-amount ${amount >= 0 ? "amount-positive" : "amount-negative"}">${esc(formatAmount(amount))}<span class="tx-currency">${esc(tx.currency)}</span></td>
         <td></td>
       </tr>`;
-  }).join("");
+  }).join("") + (hidden ? `
+      <tr class="split-detail last split-more"><td colspan="3"></td><td class="split-guide"></td>
+        <td colspan="${COLUMN_COUNT - 4}"><button type="button" class="link-clear show-all-parts" data-id="${esc(tx.transactionid)}">
+          Show all ${parts.length + hidden} parts</button> <span class="small-muted">(${hidden} don't match the filter)</span></td></tr>` : "");
 }
 
 function removeSplitRows(row) {
@@ -753,15 +781,24 @@ async function showSplitParts(tx) {
     `<tr class="split-detail last"><td colspan="3"></td><td colspan="${COLUMN_COUNT - 3}" class="small-muted">Loading…</td></tr>`);
   const parts = await fetchSplitParts(tx.transactionid);
   removeSplitRows(row);
-  if (expandedIds.has(tx.transactionid)) row.insertAdjacentHTML("afterend", splitPartRows(tx, parts));
+  const byFilter = !expandedIds.has(tx.transactionid);
+  if (byFilter && !parts.some(partMatches)) {
+    // It matched on its own description: nothing inside to point at.
+    autoOpenIds.delete(tx.transactionid);
+    row.classList.remove("expanded");
+    row.querySelector(".expand-btn")?.setAttribute("aria-expanded", "false");
+    return;
+  }
+  if (isOpen(tx.transactionid)) row.insertAdjacentHTML("afterend", splitPartRows(tx, parts, byFilter));
 }
 
 function toggleSplitParts(tx) {
   const id = tx.transactionid;
   const row = document.querySelector(`#txBody tr[data-id="${CSS.escape(id)}"]`);
   const btn = row.querySelector(".expand-btn");
-  if (expandedIds.has(id)) {
+  if (isOpen(id)) {
     expandedIds.delete(id);
+    autoOpenIds.delete(id);
     row.classList.remove("expanded");
     removeSplitRows(row);
     btn.setAttribute("aria-expanded", "false");

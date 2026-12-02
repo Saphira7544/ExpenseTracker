@@ -4,10 +4,19 @@ from app.db.session import engine
 
 UNCATEGORIZED = "Uncategorized"     # the filter's name for transactions with no category
 
+# A split transaction whose parts match `condition` (about the part, `s`).
+_SPLIT_PART_MATCHES = """(category = 'Split' AND EXISTS (
+    SELECT 1 FROM transaction_splits s
+    WHERE s.user_id = transactions.user_id AND s.transactionId = transactions.transactionId AND {condition}))"""
+
 
 def _filter_clause(user_id, account=None, category=None, search=None, date_from=None, date_to=None,
                    amount_sign=None, min_amount=None, max_amount=None, split_status=None):
-    """WHERE clause + params shared by the list and count queries."""
+    """WHERE clause + params shared by the list and count queries.
+
+    Search and category also look inside split transactions: a split shows up
+    when one of its parts has that category, or a note containing the text.
+    """
     where = "WHERE user_id = :user_id"
     params = {"user_id": user_id}
 
@@ -17,10 +26,12 @@ def _filter_clause(user_id, account=None, category=None, search=None, date_from=
     if category == UNCATEGORIZED:
         where += " AND (category IS NULL OR category = '')"
     elif category:
-        where += " AND category = :category"
+        part = _SPLIT_PART_MATCHES.format(condition="s.category = :category")
+        where += f" AND (category = :category OR {part})"
         params["category"] = category
     if search:
-        where += " AND description ILIKE :search"
+        part = _SPLIT_PART_MATCHES.format(condition="s.note ILIKE :search")
+        where += f" AND (description ILIKE :search OR {part})"
         params["search"] = f"%{search}%"
     if date_from:
         where += " AND date >= :date_from"

@@ -204,3 +204,6 @@
 }
 .filter-more[hidden] { display: none; }
 .filter-more label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #64748b; }
+
+/* A split part that matches the search or category filter */
+.tx-table tr.split-detail.part-match td:not(:nth-child(-n+2)) { background: #fef9c3; }

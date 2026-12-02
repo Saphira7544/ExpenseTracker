@@ -238,6 +238,7 @@ def list_valuations(user_id: int) -> list[dict]:
                 v.current_value_chf,
                 v.realized_pnl,
                 v.invested_original,
+                v.interest_original,
                 v.source,
                 v.note
             FROM networth_valuations v
@@ -255,12 +256,12 @@ def create_valuation(user_id: int, payload: dict) -> int:
             INSERT INTO networth_valuations (
                 user_id, account_id, valuation_date, quantity, avg_purchase_price,
                 current_price, current_value_original, exchange_rate_to_chf,
-                current_value_chf, realized_pnl, invested_original, source, note
+                current_value_chf, realized_pnl, invested_original, interest_original, source, note
             )
             VALUES (
                 :user_id, :account_id, :valuation_date, :quantity, :avg_purchase_price,
                 :current_price, :current_value_original, :exchange_rate_to_chf,
-                :current_value_chf, :realized_pnl, :invested_original, :source, :note
+                :current_value_chf, :realized_pnl, :invested_original, :interest_original, :source, :note
             )
             RETURNING id
         """), {
@@ -275,6 +276,7 @@ def create_valuation(user_id: int, payload: dict) -> int:
             "current_value_chf": payload["current_value_chf"],
             "realized_pnl": payload.get("realized_pnl", 0),
             "invested_original": payload.get("invested_original"),
+            "interest_original": payload.get("interest_original"),
             "source": (payload.get("source") or "manual").strip(),
             "note": (payload.get("note") or "").strip() or None,
         })
@@ -296,6 +298,7 @@ def update_valuation(user_id: int, valuation_id: int, payload: dict) -> bool:
                 current_value_chf = :current_value_chf,
                 realized_pnl = :realized_pnl,
                 invested_original = :invested_original,
+                interest_original = :interest_original,
                 source = :source,
                 note = :note
             WHERE id = :id AND user_id = :user_id
@@ -312,6 +315,7 @@ def update_valuation(user_id: int, valuation_id: int, payload: dict) -> bool:
             "current_value_chf": payload["current_value_chf"],
             "realized_pnl": payload.get("realized_pnl", 0),
             "invested_original": payload.get("invested_original"),
+            "interest_original": payload.get("interest_original"),
             "source": (payload.get("source") or "manual").strip(),
             "note": (payload.get("note") or "").strip() or None,
         })
@@ -326,6 +330,122 @@ def delete_valuation(user_id: int, valuation_id: int) -> bool:
         """), {"id": valuation_id, "user_id": user_id})
         conn.commit()
         return result.rowcount > 0
+
+# ---------- contributions (dated money put in, for the yearly return) ----------
+
+def list_contributions(user_id: int) -> list[dict]:
+    with engine.connect() as conn:
+        rows = conn.execute(text("""
+            SELECT k.id, k.account_id, a.account_name, k.institution_id,
+                   COALESCE(i.name, ai.name) AS institution, k.contribution_date,
+                   k.amount, k.currency, k.transaction_id, k.note
+            FROM networth_contributions k
+            LEFT JOIN networth_accounts a ON k.account_id = a.id
+            LEFT JOIN networth_institutions ai ON a.institution_id = ai.id
+            LEFT JOIN networth_institutions i ON k.institution_id = i.id
+            WHERE k.user_id = :user_id
+            ORDER BY k.contribution_date DESC, k.id DESC
+        """), {"user_id": user_id}).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def _contribution_currency(conn, user_id: int, payload: dict) -> str | None:
+    """An account's contributions are in its currency; an institution's in CHF."""
+    if payload.get("account_id") is not None:
+        return conn.execute(text("""
+            SELECT COALESCE(c.code, 'CHF') FROM networth_accounts a
+            LEFT JOIN networth_currencies c ON a.currency_id = c.id
+            WHERE a.id = :id AND a.user_id = :user_id
+        """), {"id": payload["account_id"], "user_id": user_id}).scalar()
+    if payload.get("institution_id") is not None and _owned_by(conn, "networth_institutions", payload["institution_id"], user_id):
+        return "CHF"
+    return None
+
+
+def save_contribution(user_id: int, payload: dict, contribution_id: int | None = None) -> int | None:
+    """Create or update; None if the account or institution isn't this user's."""
+    with engine.connect() as conn:
+        currency = _contribution_currency(conn, user_id, payload)
+        if currency is None:
+            return None
+        params = {
+            "user_id": user_id, "id": contribution_id,
+            "account_id": payload.get("account_id"),
+            "institution_id": None if payload.get("account_id") is not None else payload.get("institution_id"),
+            "contribution_date": payload["contribution_date"], "amount": payload["amount"], "currency": currency,
+            "note": (payload.get("note") or "").strip() or None,
+        }
+        if contribution_id is None:
+            new_id = conn.execute(text("""
+                INSERT INTO networth_contributions (user_id, account_id, institution_id, contribution_date, amount, currency, note)
+                VALUES (:user_id, :account_id, :institution_id, :contribution_date, :amount, :currency, :note)
+                RETURNING id
+            """), params).scalar()
+        else:
+            updated = conn.execute(text("""
+                UPDATE networth_contributions
+                SET account_id = :account_id, institution_id = :institution_id, contribution_date = :contribution_date,
+                    amount = :amount, currency = :currency, note = :note
+                WHERE id = :id AND user_id = :user_id
+            """), params).rowcount
+            new_id = contribution_id if updated else None
+        conn.commit()
+        return new_id
+
+
+def delete_contribution(user_id: int, contribution_id: int) -> bool:
+    with engine.connect() as conn:
+        result = conn.execute(text("DELETE FROM networth_contributions WHERE id = :id AND user_id = :user_id"),
+                              {"id": contribution_id, "user_id": user_id})
+        conn.commit()
+        return result.rowcount > 0
+
+
+def bank_transfers_to(user_id: int, institution_id: int) -> list[dict] | None:
+    """Bank lines categorised Investments whose description names the institution,
+    with whether each is already a contribution. None if the institution isn't the user's."""
+    with engine.connect() as conn:
+        name = conn.execute(text("SELECT name FROM networth_institutions WHERE id = :id AND user_id = :user_id"),
+                            {"id": institution_id, "user_id": user_id}).scalar()
+        if name is None:
+            return None
+        rows = conn.execute(text("""
+            SELECT t.transactionid AS transaction_id, t.date, t.amount, t.currency, t.account, t.description,
+                   EXISTS (SELECT 1 FROM networth_contributions k
+                           WHERE k.user_id = :user_id AND k.transaction_id = t.transactionid) AS imported
+            FROM transactions t
+            WHERE t.user_id = :user_id AND t.category = 'Investments'
+              AND t.description ILIKE '%' || :name || '%'
+            ORDER BY t.date
+        """), {"user_id": user_id, "name": name}).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def import_bank_transfers(user_id: int, institution_id: int, transaction_ids: list[str]) -> int | None:
+    """Add the chosen bank lines as the institution's contributions, in CHF at the
+    ECB rate of their date (a transfer out of the bank is money put in)."""
+    from app.services.fx import rate_on
+    transfers = bank_transfers_to(user_id, institution_id)
+    if transfers is None:
+        return None
+    wanted = {t["transaction_id"]: t for t in transfers if t["transaction_id"] in set(transaction_ids) and not t["imported"]}
+    added = 0
+    with engine.connect() as conn:
+        for t in wanted.values():
+            rate = rate_on(t["currency"] or "CHF", "CHF", t["date"])
+            if rate is None:
+                continue
+            conn.execute(text("""
+                INSERT INTO networth_contributions (user_id, institution_id, contribution_date, amount, currency, transaction_id, note)
+                VALUES (:user_id, :institution_id, :day, :amount, 'CHF', :tid, :note)
+                ON CONFLICT (user_id, transaction_id) DO NOTHING
+            """), {"user_id": user_id, "institution_id": institution_id, "day": t["date"],
+                   "amount": round(-float(t["amount"]) * rate["rate"], 2), "tid": t["transaction_id"],
+                   "note": f"From {t['account']}" + (f" ({t['currency']} {abs(float(t['amount'])):,.2f})" if (t["currency"] or "CHF") != "CHF" else "")})
+            added += 1
+        conn.commit()
+    return added
+
 
 def list_snapshots(user_id: int) -> list[dict]:
     with engine.connect() as conn:
@@ -444,6 +564,7 @@ def get_networth_dashboard(user_id: int) -> dict:
         "accounts": accounts,
         "valuations": valuations,
         "snapshots": snapshots,
+        "contributions": list_contributions(user_id),
         "latest_snapshot": latest_snapshot,
         "lookups": get_lookup_bundle(user_id),
     }

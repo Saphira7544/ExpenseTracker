@@ -20,6 +20,7 @@
   <div class="nw-tabs" role="tablist">
     <button class="nw-tab active" role="tab" data-tab="accounts">Accounts<span class="count" id="countAccounts"></span></button>
     <button class="nw-tab" role="tab" data-tab="history">Value history<span class="count" id="countHistory"></span></button>
+    <button class="nw-tab" role="tab" data-tab="contributions">Contributions<span class="count" id="countContributions"></span></button>
     <button class="nw-tab" role="tab" data-tab="snapshots">Snapshots<span class="count" id="countSnapshots"></span></button>
   </div>
 
@@ -58,6 +59,28 @@
           </tr>
         </thead>
         <tbody id="historyBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Contributions -->
+  <section class="nw-panel" id="panel-contributions" role="tabpanel">
+    <div class="panel-toolbar">
+      <span class="small-muted">When you put money in, for the yearly return on Net Worth Analytics. Add them to an account, or to a whole institution when one transfer is spread over several accounts (e.g. broker deposits).</span>
+      <div class="toolbar-actions">
+        <button class="secondary small" id="importTransfersBtn"><i class="fa-solid fa-building-columns"></i>From bank transfers</button>
+        <button class="primary small" id="addContributionBtn"><i class="fa-solid fa-plus"></i>Add contribution</button>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table class="nw-table">
+        <thead>
+          <tr>
+            <th>Date</th><th>For</th><th class="num">Amount</th><th>Note</th>
+            <th class="col-actions"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody id="contributionsBody"></tbody>
       </table>
     </div>
   </section>
@@ -124,8 +147,8 @@
     <p class="dialog-note" id="valueHint"></p>
     <form id="valueForm" novalidate>
       <div class="form-grid">
-        <label class="span-2">Account <select id="valAccount" required></select></label>
-        <label>Date <input type="date" id="valDate" required></label>
+        <label class="span-2"><span class="label-text">Account <span class="req" aria-hidden="true">*</span></span> <select id="valAccount" required></select></label>
+        <label><span class="label-text">Date <span class="req" aria-hidden="true">*</span></span> <input type="date" id="valDate" required></label>
       </div>
 
       <p class="form-section-title">Holdings <span class="field-hint">(optional, for ETFs/stocks: fills in the value)</span></p>
@@ -144,16 +167,20 @@
           <input type="number" step="any" id="valFx" placeholder="1.00">
           <button type="button" class="inline-link" id="valFxFetch">Use ECB rate for this date</button>
         </label>
-        <label>Value in CHF <span class="field-hint">used for net worth</span>
+        <label><span class="label-text">Value in CHF <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">used for net worth, or filled in from the value and rate</span>
           <input type="number" step="any" id="valChf" placeholder="0.00" required>
         </label>
         <label>Money put in so far <span class="field-hint" id="valInvestedHint">in account currency</span>
           <input type="number" step="any" id="valInvested" placeholder="e.g. 10000">
         </label>
+        <label>Or: interest earned so far <span class="field-hint">pensions, credited yearly</span>
+          <input type="number" step="any" id="valInterest" placeholder="e.g. 58.90">
+        </label>
         <label>Realised P&amp;L to date <input type="number" step="any" id="valRealized" placeholder="0.00"></label>
         <label class="span-2">Note <input type="text" id="valNote" placeholder="e.g. quarterly statement"></label>
       </div>
       <p class="calc-summary" id="valSummary"></p>
+      <p class="required-note"><span class="req" aria-hidden="true">*</span> required. Everything else is optional.</p>
 
       <p class="form-error" id="valueError" role="alert"></p>
       <div class="dialog-footer">
@@ -188,6 +215,52 @@
         <button type="submit" class="primary">Save snapshot</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- Contribution dialog -->
+<div class="modal-overlay" id="contributionModal">
+  <div class="modal-box dialog-box" role="dialog" aria-modal="true" aria-labelledby="contributionTitle" style="width:520px;">
+    <div class="dialog-header">
+      <h1 id="contributionTitle">Add contribution</h1>
+      <button type="button" class="icon-btn small" data-close title="Close"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <p class="dialog-note">Money put in, in the account's currency (CHF for a whole institution). Use a minus for money taken out.</p>
+    <form id="contributionForm" novalidate>
+      <div class="form-grid">
+        <label class="span-2"><span class="label-text">For <span class="req" aria-hidden="true">*</span></span> <select id="contribTarget" required></select></label>
+        <label><span class="label-text">Date <span class="req" aria-hidden="true">*</span></span> <input type="date" id="contribDate" required></label>
+        <label><span class="label-text">Amount <span class="req" aria-hidden="true">*</span> <span class="field-hint" id="contribCurrency"></span></span> <input type="number" step="any" id="contribAmount" required></label>
+        <label class="span-2">Note <input type="text" id="contribNote" placeholder="optional"></label>
+      </div>
+      <p class="required-note"><span class="req" aria-hidden="true">*</span> required.</p>
+      <p class="form-error" id="contributionError" role="alert"></p>
+      <div class="dialog-footer">
+        <div class="spacer"></div>
+        <button type="button" class="secondary" data-close>Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Bank transfers dialog -->
+<div class="modal-overlay" id="transfersModal">
+  <div class="modal-box dialog-box" role="dialog" aria-modal="true" aria-labelledby="transfersTitle" style="width:680px;">
+    <div class="dialog-header">
+      <h1 id="transfersTitle">Contributions from bank transfers</h1>
+      <button type="button" class="icon-btn small" data-close title="Close"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <p class="dialog-note">Your transactions categorised <strong>Investments</strong> whose description names the institution. Tick the ones that went into it; they're added in CHF at that day's ECB rate.</p>
+    <label class="transfers-pick">Institution <select id="transfersInstitution"></select></label>
+    <div class="table-scroll transfers-list"><table class="nw-table"><tbody id="transfersBody"></tbody></table></div>
+    <p class="form-error" id="transfersError" role="alert"></p>
+    <div class="dialog-footer">
+      <span class="small-muted" id="transfersSummary"></span>
+      <div class="spacer"></div>
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="button" class="primary" id="transfersImport">Add ticked</button>
+    </div>
   </div>
 </div>
 

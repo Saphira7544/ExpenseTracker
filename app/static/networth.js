@@ -57,6 +57,7 @@ async function load() {
   renderHistoryFilter();
   renderHistory();
   renderSnapshots();
+  renderContributions();
 }
 
 // ---------- tiles ----------
@@ -229,6 +230,7 @@ function renderHistory() {
 
   $("historyBody").innerHTML = rows.map(v => {
     const cost = v.quantity != null && v.avg_purchase_price != null ? v.quantity * v.avg_purchase_price
+      : v.interest_original != null && v.current_value_original != null ? v.current_value_original - v.interest_original
       : v.invested_original != null ? Number(v.invested_original) : null;
     const unrealized = cost != null && v.current_value_original != null ? v.current_value_original - cost : null;
     const pct = cost ? unrealized / cost * 100 : null;
@@ -301,6 +303,156 @@ $("snapshotsBody").addEventListener("click", async e => {
     load();
   }
 });
+
+// ---------- contributions tab ----------
+
+const contributionTarget = c => c.account_id != null ? c.account_name : `${c.institution} (all accounts)`;
+
+function renderContributions() {
+  const rows = data.contributions || [];
+  $("countContributions").textContent = rows.length;
+  $("contributionsBody").innerHTML = rows.map(c => `
+    <tr>
+      <td class="nowrap">${esc(formatDate(c.contribution_date))}</td>
+      <td><span class="account-name">${esc(contributionTarget(c))}</span>${c.account_id != null && c.institution ? `<span class="as-of">${esc(c.institution)}</span>` : ""}</td>
+      <td class="num"><strong>${esc(c.currency)} ${fmt(c.amount)}</strong></td>
+      <td>${esc(c.note) || '<span class="muted-cell">—</span>'}${c.transaction_id ? ' <span class="pill neutral" title="Added from a bank transfer">bank</span>' : ""}</td>
+      <td class="col-actions"><div class="actions">
+        <button class="icon-btn small" data-action="edit" data-id="${c.id}" title="Edit contribution"><i class="fa-solid fa-pen"></i></button>
+        <button class="icon-btn small danger" data-action="delete" data-id="${c.id}" title="Delete contribution"><i class="fa-solid fa-trash"></i></button>
+      </div></td>
+    </tr>`).join("") || `<tr><td colspan="5" class="empty-state">No contributions yet. Add when you put money into an investment to see its yearly return.</td></tr>`;
+}
+
+$("contributionsBody").addEventListener("click", async e => {
+  const btn = e.target.closest("button[data-action]");
+  if (!btn) return;
+  const c = data.contributions.find(x => x.id === Number(btn.dataset.id));
+  if (btn.dataset.action === "edit") openContributionDialog(c);
+  if (btn.dataset.action === "delete") {
+    if (!confirm(`Delete the ${formatDate(c.contribution_date)} contribution to "${contributionTarget(c)}" (${c.currency} ${fmt(c.amount)})?`)) return;
+    const res = await fetch(`/api/networth/contributions/${c.id}`, { method: "DELETE" });
+    if (!res.ok) return alert(await apiError(res));
+    load();
+  }
+});
+
+let editingContributionId = null;
+
+function contributionTargets(selected) {
+  const institutions = data.lookups.institutions || [];
+  const byInstitution = new Map();
+  for (const a of data.accounts.filter(a => a.is_active)) {
+    const key = a.institution || "No institution";
+    if (!byInstitution.has(key)) byInstitution.set(key, []);
+    byInstitution.get(key).push(a);
+  }
+  return `<option value="">Choose…</option>` + [...byInstitution.entries()].map(([name, accounts]) => {
+    const inst = institutions.find(i => i.value === name);
+    return `<optgroup label="${esc(name)}">` +
+      (inst ? `<option value="i:${inst.id}"${selected === `i:${inst.id}` ? " selected" : ""}>${esc(name)} (all accounts, CHF)</option>` : "") +
+      accounts.map(a => `<option value="a:${a.id}"${selected === `a:${a.id}` ? " selected" : ""}>${esc(a.account_name)}${a.currency ? ` (${esc(a.currency)})` : ""}</option>`).join("") +
+      `</optgroup>`;
+  }).join("");
+}
+
+function syncContributionCurrency() {
+  const [kind, id] = ($("contribTarget").value || ":").split(":");
+  $("contribCurrency").textContent = kind === "a" ? `in ${accountCurrency(Number(id)) || "CHF"}` : kind === "i" ? "in CHF" : "";
+}
+$("contribTarget").onchange = syncContributionCurrency;
+
+function openContributionDialog(c = null) {
+  editingContributionId = c ? c.id : null;
+  $("contributionTitle").textContent = c ? "Edit contribution" : "Add contribution";
+  $("contribTarget").innerHTML = contributionTargets(c ? (c.account_id != null ? `a:${c.account_id}` : `i:${c.institution_id}`) : "");
+  $("contribDate").value = c ? String(c.contribution_date).slice(0, 10) : todayLocal();
+  $("contribAmount").value = c ? c.amount : "";
+  $("contribNote").value = c ? (c.note || "") : "";
+  $("contributionError").textContent = "";
+  syncContributionCurrency();
+  openModal("contributionModal");
+  $("contribTarget").focus();
+}
+
+$("contributionForm").onsubmit = async e => {
+  e.preventDefault();
+  const [kind, id] = ($("contribTarget").value || ":").split(":");
+  const amount = $("contribAmount").value === "" ? null : Number($("contribAmount").value);
+  if (!kind || !$("contribDate").value || !amount) {
+    $("contributionError").textContent = "Choose what it's for, the date and a non-zero amount.";
+    return;
+  }
+  const payload = {
+    account_id: kind === "a" ? Number(id) : null,
+    institution_id: kind === "i" ? Number(id) : null,
+    contribution_date: $("contribDate").value,
+    amount,
+    note: $("contribNote").value.trim() || null,
+  };
+  const res = await fetch(editingContributionId ? `/api/networth/contributions/${editingContributionId}` : "/api/networth/contributions", {
+    method: editingContributionId ? "PATCH" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) { $("contributionError").textContent = await apiError(res); return; }
+  closeModal("contributionModal");
+  load();
+};
+
+$("addContributionBtn").onclick = () => openContributionDialog();
+
+// Bank transfers -> institution contributions
+let transfers = [];
+
+async function loadTransfers() {
+  const id = $("transfersInstitution").value;
+  $("transfersError").textContent = "";
+  if (!id) { $("transfersBody").innerHTML = ""; return; }
+  const res = await fetch(`/api/networth/institutions/${id}/bank-transfers`);
+  if (!res.ok) { $("transfersError").textContent = await apiError(res); return; }
+  transfers = await res.json();
+  $("transfersBody").innerHTML = transfers.map((t, i) => `
+    <tr class="${t.imported ? "muted-row" : ""}">
+      <td><input type="checkbox" data-i="${i}" ${t.imported ? "checked disabled" : t.amount < 0 ? "checked" : ""} aria-label="Add this transfer"></td>
+      <td class="nowrap">${esc(formatDate(t.date))}</td>
+      <td>${esc(t.account)}<span class="as-of">${esc((t.description || "").slice(0, 60))}</span></td>
+      <td class="num"><strong>${esc(t.currency)} ${fmt(-t.amount)}</strong>${t.imported ? '<span class="as-of">already added</span>' : ""}</td>
+    </tr>`).join("") || `<tr><td class="empty-state">No transactions categorised Investments mention this institution.</td></tr>`;
+  summarizeTransfers();
+}
+
+function summarizeTransfers() {
+  const ticked = [...$("transfersBody").querySelectorAll("input:checked:not(:disabled)")].map(b => transfers[Number(b.dataset.i)]);
+  const byCcy = {};
+  for (const t of ticked) byCcy[t.currency] = (byCcy[t.currency] || 0) - t.amount;
+  $("transfersSummary").textContent = ticked.length
+    ? `${ticked.length} ticked: ${Object.entries(byCcy).map(([c, v]) => `${c} ${fmt(v)}`).join(", ")}` : "Nothing new ticked";
+}
+$("transfersBody").addEventListener("change", summarizeTransfers);
+$("transfersInstitution").onchange = loadTransfers;
+
+$("importTransfersBtn").onclick = () => {
+  const used = new Set(data.accounts.filter(a => a.is_active).map(a => a.institution_id));
+  const options = (data.lookups.institutions || []).filter(i => used.has(i.id));
+  const broker = options.find(i => /broker|ibkr|interactive/i.test(i.value));
+  $("transfersInstitution").innerHTML = options.map(i => `<option value="${i.id}">${esc(i.value)}</option>`).join("");
+  if (broker) $("transfersInstitution").value = broker.id;
+  openModal("transfersModal");
+  loadTransfers();
+};
+
+$("transfersImport").onclick = async () => {
+  const ids = [...$("transfersBody").querySelectorAll("input:checked:not(:disabled)")].map(b => transfers[Number(b.dataset.i)].transaction_id);
+  if (!ids.length) { $("transfersError").textContent = "Tick at least one transfer."; return; }
+  const res = await fetch(`/api/networth/institutions/${$("transfersInstitution").value}/bank-transfers/import`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ transaction_ids: ids }),
+  });
+  if (!res.ok) { $("transfersError").textContent = await apiError(res); return; }
+  closeModal("transfersModal");
+  showTab("contributions");
+  load();
+};
 
 // ---------- tabs ----------
 
@@ -414,19 +566,32 @@ function recomputeChf() {
 
 // With units and an average price, what was put in is known (units x average price);
 // otherwise it's typed in, e.g. the deposits into a cash fund or pension plan.
+// Pensions: interest is credited once a year while contributions come in monthly,
+// so instead of "put in" (which changes every time) you keep "interest earned".
+function valueInAccountCurrency() {
+  return num("valOriginal") ?? (accountCurrency(Number($("valAccount").value)) === "CHF" ? num("valChf") : null);
+}
+
 function syncInvested() {
-  const q = num("valQuantity"), avg = num("valAvgPrice");
+  const q = num("valQuantity"), avg = num("valAvgPrice"), interest = num("valInterest");
   const fromHoldings = q != null && avg != null;
+  const fromInterest = !fromHoldings && interest != null;
   const input = $("valInvested");
-  input.readOnly = fromHoldings;
-  input.classList.toggle("computed", fromHoldings);
+  input.readOnly = fromHoldings || fromInterest;
+  input.classList.toggle("computed", fromHoldings || fromInterest);
   if (fromHoldings) input.value = (q * avg).toFixed(2);
-  $("valInvestedHint").textContent = fromHoldings ? "quantity × avg. price" : "in account currency";
+  if (fromInterest) {
+    const value = valueInAccountCurrency();
+    input.value = value != null ? (value - interest).toFixed(2) : "";
+  }
+  $("valInterest").disabled = fromHoldings;
+  $("valInvestedHint").textContent = fromHoldings ? "quantity × avg. price"
+    : fromInterest ? "value − interest" : "in account currency";
 }
 
 function recomputeSummary() {
   syncInvested();
-  const orig = num("valOriginal") ?? (accountCurrency(Number($("valAccount").value)) === "CHF" ? num("valChf") : null);
+  const orig = valueInAccountCurrency();
   const cost = num("valInvested");
   const el = $("valSummary");
   if (cost == null || orig == null) { el.textContent = ""; return; }
@@ -437,7 +602,7 @@ function recomputeSummary() {
 
 ["valQuantity", "valPrice"].forEach(id => $(id).addEventListener("input", recomputeOriginal));
 ["valOriginal", "valFx"].forEach(id => $(id).addEventListener("input", recomputeChf));
-["valAvgPrice", "valInvested", "valChf"].forEach(id => $(id).addEventListener("input", recomputeSummary));
+["valAvgPrice", "valInvested", "valInterest", "valChf"].forEach(id => $(id).addEventListener("input", recomputeSummary));
 $("valAccount").addEventListener("change", onAccountChanged);
 
 $("valFxFetch").onclick = async () => {
@@ -473,7 +638,13 @@ function openValueDialog({ account = null, valuation = null } = {}) {
   $("valAvgPrice").value = previous?.avg_purchase_price ?? "";
   $("valFx").value = previous?.exchange_rate_to_chf ?? "";
   $("valRealized").value = previous?.realized_pnl ?? "";
-  $("valInvested").value = previous?.invested_original ?? "";   // deposits change rarely: carry it over
+  // Both change rarely: show the last one entered for this account, on whichever value it
+  // was (the analytics also reuse it when left empty).
+  const lastEntered = accountId && !valuation
+    ? data.valuations.find(v => v.account_id === accountId && (v.interest_original != null || v.invested_original != null))
+    : previous;
+  $("valInvested").value = lastEntered?.interest_original != null ? "" : (lastEntered?.invested_original ?? "");
+  $("valInterest").value = lastEntered?.interest_original ?? "";
   $("valOriginal").value = valuation ? (valuation.current_value_original ?? "") : "";
   $("valChf").value = valuation ? valuation.current_value_chf : "";
   $("valNote").value = valuation?.note || "";
@@ -511,7 +682,9 @@ $("valueForm").onsubmit = async e => {
     exchange_rate_to_chf: num("valFx"),
     current_value_chf: num("valChf"),
     realized_pnl: num("valRealized") ?? 0,
-    invested_original: num("valInvested"),
+    // Only what was typed: a computed "put in" isn't stored, so it follows the value.
+    invested_original: $("valInvested").readOnly ? null : num("valInvested"),
+    interest_original: $("valInterest").disabled ? null : num("valInterest"),
     source: "manual",
     note: $("valNote").value.trim() || null,
   };
@@ -590,5 +763,5 @@ $("recordSnapshotBtn").onclick = () => openSnapshotDialog();
 
 // ---------- start ----------
 
-showTab(["accounts", "history", "snapshots"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "accounts");
+showTab(["accounts", "history", "contributions", "snapshots"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "accounts");
 load();

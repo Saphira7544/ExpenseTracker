@@ -127,18 +127,23 @@ function renderPerformance(perf) {
         <div class="perf-tile"><div class="label">Growth</div><div class="value">${growthText(t.growth_chf, t.growth_pct)}</div></div>
         <div class="perf-tile"><div class="label">Realised P&amp;L</div><div class="value">${t.realised_chf ? growthText(t.realised_chf, null) : '<span class="muted">none yet</span>'}</div></div>` : '';
 
-    const head = `<thead><tr><th>Investment</th><th class="num">Put in</th><th class="num">Worth now</th><th class="num">Growth</th><th class="num">Realised</th></tr></thead>`;
+    const head = `<thead><tr><th>Investment</th><th class="num">Put in</th><th class="num">Worth now</th><th class="num">Growth</th><th class="num" title="Annualised return from dated contributions (Net Worth → Contributions)">Per year</th><th class="num">Realised</th></tr></thead>`;
+    const perYear = r => r.yearly_pct != null
+        ? `<span class="change ${r.yearly_pct >= 0 ? 'up' : 'down'}">${nwSigned(r.yearly_pct, 1)}%</span><span class="perf-asof">since ${esc(nwDate(r.yearly_since))}</span>`
+        : r.yearly_short ? `<span class="muted" title="Less than a year of contributions: not annualised">under 1 yr</span>`
+        : '<span class="muted">—</span>';
     const line = (r, cls = '') => `
         <tr class="${cls}">
             <td>${cls ? `<strong>${esc(r.institution)}</strong>` : `${esc(r.account_name)} <span class="perf-asof">${esc(nwDate(r.as_of))}</span>`}</td>
             <td class="num">${nwChf(r.put_in_chf)}</td>
             <td class="num">${nwChf(r.value_chf)}</td>
             <td class="num">${growthText(r.growth_chf, r.growth_pct)}</td>
+            <td class="num">${perYear(r)}</td>
             <td class="num">${r.realised_chf ? nwSigned(r.realised_chf) : '<span class="muted">—</span>'}</td>
         </tr>`;
     document.getElementById('perfTable').innerHTML = any
         ? head + '<tbody>' + perf.institutions.map(g =>
-            line(g, 'perf-group') + (g.accounts.length > 1 ? g.accounts.map(r => line(r)).join('') : '')).join('') + '</tbody>'
+            line(g, 'perf-group') + g.accounts.map(r => line(r)).join('')).join('') + '</tbody>'
         : '<tr><td class="empty-state">Nothing to compare yet: record values with a quantity and average price, or with the money you put in.</td></tr>';
 
     const missing = document.getElementById('perfMissing');

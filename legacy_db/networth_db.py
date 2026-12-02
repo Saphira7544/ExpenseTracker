@@ -123,6 +123,32 @@ def create_networth_tables():
             ALTER TABLE networth_valuations
             ADD COLUMN IF NOT EXISTS invested_original FLOAT
         """))
+        # Interest earned so far (account currency), for pensions: contributions come in
+        # every month, interest once a year, so put in = value - interest.
+        conn.execute(text("""
+            ALTER TABLE networth_valuations
+            ADD COLUMN IF NOT EXISTS interest_original FLOAT
+        """))
+
+        # Dated money put in (positive) or taken out (negative), for the yearly return.
+        # Either one account's (in its currency) or a whole institution's (e.g. broker
+        # deposits spread over several ETFs). transaction_id: imported from that bank line.
+        conn.execute(text("""
+        CREATE TABLE IF NOT EXISTS networth_contributions (
+            id SERIAL PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            account_id INTEGER REFERENCES networth_accounts(id) ON DELETE CASCADE,
+            institution_id INTEGER REFERENCES networth_institutions(id) ON DELETE CASCADE,
+            contribution_date DATE NOT NULL,
+            amount FLOAT NOT NULL,
+            currency TEXT NOT NULL,
+            transaction_id TEXT,
+            note TEXT,
+            created_at TIMESTAMP DEFAULT NOW(),
+            CHECK ((account_id IS NULL) <> (institution_id IS NULL)),
+            UNIQUE (user_id, transaction_id)
+        )
+        """))
 
         conn.commit()
         print("✅ Net worth tables ready")

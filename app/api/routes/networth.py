@@ -19,6 +19,10 @@ from app.services.networth import (
     update_snapshot,
     delete_snapshot,
     compute_snapshot_from_valuations,
+    save_contribution,
+    delete_contribution,
+    bank_transfers_to,
+    import_bank_transfers,
     account_refs_belong_to_user,
     account_belongs_to_user,
     LOOKUP_TABLES,
@@ -74,8 +78,19 @@ class ValuationPayload(BaseModel):
     current_value_chf: float
     realized_pnl: Optional[float] = 0
     invested_original: Optional[float] = None   # money put in so far, account currency
+    interest_original: Optional[float] = None   # or interest earned so far (pensions): put in = value - interest
     source: Optional[str] = "manual"
     note: Optional[str] = None
+
+class ContributionPayload(BaseModel):
+    account_id: Optional[int] = None       # one account's, in its currency
+    institution_id: Optional[int] = None   # or a whole institution's, in CHF
+    contribution_date: str
+    amount: float                          # put in positive, taken out negative
+    note: Optional[str] = None
+
+class ImportPayload(BaseModel):
+    transaction_ids: list[str]
 
 class SnapshotPayload(BaseModel):
     snapshot_date: str
@@ -85,6 +100,49 @@ class SnapshotPayload(BaseModel):
     mom_change_chf: Optional[float] = None
     mom_change_pct: Optional[float] = None
     notes: Optional[str] = None
+
+def _check_contribution(payload: ContributionPayload) -> None:
+    if (payload.account_id is None) == (payload.institution_id is None):
+        raise HTTPException(status_code=400, detail="Choose an account or an institution")
+    if not payload.amount:
+        raise HTTPException(status_code=400, detail="Enter an amount")
+
+
+@router.post("/api/networth/contributions")
+def add_contribution(payload: ContributionPayload, user: dict = Depends(get_current_user)):
+    _check_contribution(payload)
+    new_id = save_contribution(user["id"], payload.model_dump())
+    if new_id is None:
+        raise HTTPException(status_code=400, detail="Unknown account or institution")
+    return {"id": new_id}
+
+@router.patch("/api/networth/contributions/{contribution_id}")
+def edit_contribution(contribution_id: int, payload: ContributionPayload, user: dict = Depends(get_current_user)):
+    _check_contribution(payload)
+    if save_contribution(user["id"], payload.model_dump(), contribution_id) is None:
+        raise HTTPException(status_code=404, detail="Contribution not found")
+    return {"ok": True}
+
+@router.delete("/api/networth/contributions/{contribution_id}")
+def remove_contribution(contribution_id: int, user: dict = Depends(get_current_user)):
+    if not delete_contribution(user["id"], contribution_id):
+        raise HTTPException(status_code=404, detail="Contribution not found")
+    return {"ok": True}
+
+@router.get("/api/networth/institutions/{institution_id}/bank-transfers")
+def institution_bank_transfers(institution_id: int, user: dict = Depends(get_current_user)):
+    rows = bank_transfers_to(user["id"], institution_id)
+    if rows is None:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    return rows
+
+@router.post("/api/networth/institutions/{institution_id}/bank-transfers/import")
+def import_institution_transfers(institution_id: int, payload: ImportPayload, user: dict = Depends(get_current_user)):
+    added = import_bank_transfers(user["id"], institution_id, payload.transaction_ids)
+    if added is None:
+        raise HTTPException(status_code=404, detail="Institution not found")
+    return {"added": added}
+
 
 @router.get("/api/networth/dashboard")
 def networth_dashboard(user: dict = Depends(get_current_user)):

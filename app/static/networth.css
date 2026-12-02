@@ -160,3 +160,15 @@
 .perf-missing[hidden] { display: none; }
 .perf-missing i { margin-right: 6px; }
 .muted { color: #94a3b8; }
+
+/* Required fields in dialogs */
+.req { color: #dc2626; font-weight: 700; margin-left: 1px; }
+.required-note { margin: 8px 0 0; font-size: 12px; color: #94a3b8; }
+
+/* Contributions tab and bank-transfer picker */
+.toolbar-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.transfers-pick { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; font-size: 13px; }
+.transfers-list { max-height: 360px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px; }
+.transfers-list td:first-child { width: 28px; }
+.muted-row td { color: #94a3b8; }
+

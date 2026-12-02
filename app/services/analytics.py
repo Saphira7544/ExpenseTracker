@@ -251,7 +251,7 @@ def get_investment_performance(user_id: int) -> dict:
             SELECT v.account_id, a.account_name, i.name AS institution, ac.name AS asset_category,
                    c.code AS currency, v.valuation_date, v.quantity, v.avg_purchase_price,
                    v.current_value_original, v.exchange_rate_to_chf, v.current_value_chf,
-                   v.realized_pnl, v.invested_original
+                   v.realized_pnl, v.invested_original, v.interest_original
             FROM networth_valuations v
             JOIN networth_accounts a ON v.account_id = a.id
             LEFT JOIN networth_institutions i ON a.institution_id = i.id
@@ -259,7 +259,16 @@ def get_investment_performance(user_id: int) -> dict:
             LEFT JOIN networth_currencies c ON a.currency_id = c.id
             WHERE v.user_id = :user_id AND a.is_active
         """), {"user_id": user_id}).mappings().all()
-    return performance([dict(r) for r in rows])
+        contributions = conn.execute(text("""
+            SELECT k.account_id, i.name AS institution, k.contribution_date, k.amount, k.currency
+            FROM networth_contributions k
+            LEFT JOIN networth_institutions i ON k.institution_id = i.id
+            LEFT JOIN networth_accounts a ON k.account_id = a.id
+            WHERE k.user_id = :user_id AND (a.id IS NULL OR a.is_active)
+        """), {"user_id": user_id}).mappings().all()
+    # Institution-wide contributions are stored in CHF already.
+    contributions = [{**dict(c), "amount_chf": c["amount"] if c["account_id"] is None else None} for c in contributions]
+    return performance([dict(r) for r in rows], contributions)
 
 
 def get_networth_analytics_bundle(user_id: int) -> dict:

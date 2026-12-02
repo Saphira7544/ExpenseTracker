@@ -190,3 +190,52 @@
 .ef-scale span:last-child { transform: translateX(-100%); }
 .ef-verdict { margin: 10px 0 2px; font-weight: 600; color: #0f172a; font-size: 14px; }
 .ef-basis { margin: 0; font-size: 12px; color: #94a3b8; }
+
+/* Currency exposure */
+.fx-summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 28px; align-items: center; margin: 4px 0 16px; }
+@media (max-width: 800px) { .fx-summary { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
+.fx-headline .ef-line { margin-bottom: 0; }
+.fx-overview .ef-verdict { margin-top: 10px; }
+.fx-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: #f1f5f9; }
+.fx-bar span { display: block; height: 100%; }
+.fx-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.fx-col { border: 1px solid #e7eaf3; border-top: 4px solid; border-radius: 10px; padding: 12px 14px; background: #fff; }
+.fx-col header { display: flex; justify-content: space-between; align-items: baseline; }
+.fx-code { font-weight: 800; font-size: 15px; color: #0f172a; }
+.fx-share { font-weight: 700; color: #475569; font-variant-numeric: tabular-nums; }
+.fx-amount { font-size: 20px; font-weight: 700; color: #0f172a; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.fx-move { font-size: 12px; color: #94a3b8; margin-bottom: 8px; }
+.fx-col ul { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px solid #f1f5f9; }
+.fx-col li { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; color: #475569; padding: 3px 0; }
+.fx-col li span:last-child { font-variant-numeric: tabular-nums; color: #64748b; white-space: nowrap; }
+
+/* Money put in vs growth: easier to scan */
+.perf-asof-line { margin: -6px 0 8px; font-size: 12px; color: #94a3b8; }
+.pct-badge { display: inline-block; min-width: 54px; text-align: center; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.pct-badge.up { background: #dcfce7; color: #15803d; }
+.pct-badge.down { background: #fee2e2; color: #b91c1c; }
+.pct-badge.strong { font-size: 13.5px; }
+.pct-badge.strong.up { background: #16a34a; color: #fff; }
+.pct-badge.strong.down { background: #dc2626; color: #fff; }
+.perf-tile.highlight .value .pct-badge { font-size: 18px; padding: 3px 12px; }
+.perf-tile .sub { font-size: 12px; color: #64748b; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.cell-sub { display: block; font-size: 11px; color: #94a3b8; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.perf-table tr.perf-group td { font-weight: 700; color: #0f172a; font-size: 14px; padding-top: 10px; }
+.perf-table tr.perf-account td { color: #64748b; font-size: 13px; }
+.perf-table tr.perf-account td:first-child { color: #334155; }
+
+/* Page header with the currency switch */
+.nw-analytics-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.currency-switch { display: inline-flex; padding: 3px; gap: 2px; background: #f1f5f9; border-radius: 999px; }
+.currency-switch:empty { display: none; }
+.currency-switch button { border: 0; background: transparent; padding: 5px 14px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+  color: #64748b; cursor: pointer; letter-spacing: 0.03em; box-shadow: none; }
+.currency-switch button:hover:not(.active) { color: #0f172a; }
+.currency-switch button.active { background: #fff; color: #0f172a; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.15); cursor: default; }
+.nw-fx-note { margin: -6px 0 14px; font-size: 12px; color: #94a3b8; }
+.nw-fx-note[hidden] { display: none; }
+
+/* Headline tiles: all the same height, last line on the bottom */
+.nw-tiles .summary-card { align-self: stretch; display: flex; flex-direction: column; }
+.nw-tiles .summary-card .sub-value { margin-top: auto; padding-top: 4px; }
+.nw-tiles .summary-card .share-bar { margin-top: 8px; }

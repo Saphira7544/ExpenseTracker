@@ -10,7 +10,8 @@ const UNCLASSIFIED = '#9ca3af';
 const ASSET_PALETTE = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948'];
 
 const nwFmt = (n, d = 0) => new Intl.NumberFormat(undefined, { minimumFractionDigits: d, maximumFractionDigits: d }).format(n);
-const nwChf = (n, d = 0) => `CHF ${nwFmt(Number(n) || 0, d)}`;
+let NW_CCY = 'CHF';            // the page's display currency (amounts arrive already converted)
+const nwChf = (n, d = 0) => `${NW_CCY} ${nwFmt(Number(n) || 0, d)}`;
 const nwSigned = (n, d = 0) => `${n >= 0 ? '+' : '−'}${nwFmt(Math.abs(n), d)}`;
 
 function nwDate(iso, opts = { day: 'numeric', month: 'short', year: 'numeric' }) {
@@ -19,7 +20,7 @@ function nwDate(iso, opts = { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 const axisMoney = {
-    ticks: { callback: v => v === 0 ? 'CHF 0' : `CHF ${nwFmt(v / 1000)}k` },
+    ticks: { callback: v => v === 0 ? `${NW_CCY} 0` : `${NW_CCY} ${nwFmt(v / 1000)}k` },
     grid: { color: 'rgba(148,163,184,0.2)' },
 };
 const moneyTooltip = c => `${c.dataset.label}: ${nwChf(c.parsed.y)}`;
@@ -86,8 +87,8 @@ function renderTiles(trend, investments) {
             <div class="summary-card liquid">
                 <div class="label">Liquid share</div>
                 <div class="value">${nwFmt(liquidShare)}%</div>
-                <div class="sub-value">${nwChf(last.total_liquid_chf)} usable now</div>
                 <div class="share-bar"><span style="width:${liquidShare}%; background:${LIQUID}"></span><span style="width:${100 - liquidShare}%; background:${ILLIQUID}"></span></div>
+                <div class="sub-value">${nwChf(last.total_liquid_chf)} usable now</div>
             </div>`);
     } else {
         tiles.push(`<div class="summary-card total"><div class="label">Net worth</div><div class="value big">—</div>
@@ -137,10 +138,46 @@ function renderEmergencyFund(ef) {
             ${w ? `<p class="ef-basis">Spending from ${esc(nwDate(w.from + '-01', { month: 'short', year: 'numeric' }))} to ${esc(nwDate(w.to + '-01', { month: 'short', year: 'numeric' }))}, trips left out.</p>` : ''}`;
     }
     document.getElementById('efAccounts').innerHTML = ef.accounts.length
-        ? '<thead><tr><th>Counted as cash</th><th class="num">CHF</th></tr></thead><tbody>' +
+        ? '<thead><tr><th>Counted as cash</th><th class="num">${NW_CCY}</th></tr></thead><tbody>' +
           ef.accounts.map(a => `<tr><td>${esc(a.account_name)} <span class="perf-asof">${esc(nwDate(a.as_of))}</span></td><td class="num">${nwFmt(a.value_chf)}</td></tr>`).join('') +
           `<tr class="perf-group"><td><strong>Total</strong></td><td class="num"><strong>${nwFmt(ef.cash_chf)}</strong></td></tr></tbody>`
         : '<tr><td class="empty-state">No liquid cash or savings accounts with a value yet.</td></tr>';
+}
+
+// ---------- currency exposure ----------
+
+const CURRENCY_COLORS = { CHF: '#dc2626', EUR: '#2a78d6', USD: '#1baf7a' };
+const currencyColor = (code, i) => CURRENCY_COLORS[code] || ASSET_PALETTE[(i + 3) % ASSET_PALETTE.length];
+
+function renderCurrencyExposure(fx) {
+    const summary = document.getElementById('fxSummary');
+    const columns = document.getElementById('fxColumns');
+    if (!fx || !fx.currencies.length) {
+        summary.innerHTML = '<p class="empty-state">Record account values on the Net Worth page to see your currencies.</p>';
+        columns.innerHTML = '';
+        return;
+    }
+    const money = (n, d = 0) => `${fx.home} ${nwFmt(Number(n) || 0, d)}`;
+    const others = fx.currencies.filter(c => c.currency !== fx.home).map(c => c.currency);
+    summary.innerHTML = `
+        <div class="fx-headline">
+            <div class="ef-months">${nwFmt(fx.foreign_pct)}% <span>outside ${esc(fx.home)}</span></div>
+            <p class="ef-line">${money(fx.foreign)} of ${money(fx.total)}</p>
+        </div>
+        <div class="fx-overview">
+            <div class="fx-bar">${fx.currencies.map((c, i) => `<span style="width:${c.share_pct}%; background:${currencyColor(c.currency, i)}" title="${esc(c.currency)}: ${nwFmt(c.share_pct, 1)}%"></span>`).join('')}</div>
+            ${others.length ? `<p class="ef-verdict">If ${others.join(' and ')} moved 10% against the ${fx.home === 'EUR' ? 'euro' : fx.home === 'CHF' ? 'franc' : esc(fx.home)}, your net worth would change by about ${money(fx.move_10pct)}.</p>` : ''}
+        </div>`;
+    columns.innerHTML = fx.currencies.map((c, i) => `
+        <section class="fx-col" style="border-top-color:${currencyColor(c.currency, i)}">
+            <header>
+                <span class="fx-code">${esc(c.currency)}</span>
+                <span class="fx-share">${nwFmt(c.share_pct, 1)}%</span>
+            </header>
+            <div class="fx-amount">${money(c.value)}</div>
+            <div class="fx-move">${c.move_10pct ? `10% move: ±${money(c.move_10pct)}` : `Your home currency here`}</div>
+            <ul>${c.accounts.map(a => `<li><span>${esc(a.account_name)}</span><span>${nwFmt(a.value)}</span></li>`).join('')}</ul>
+        </section>`).join('');
 }
 
 // ---------- money put in vs growth ----------
@@ -154,32 +191,46 @@ function growthText(chf, pct) {
     return `<span class="change ${cls}">${nwSigned(chf)}</span>${pct != null ? ` <span class="perf-pct ${cls}">${nwSigned(pct, 1)}%</span>` : ''}`;
 }
 
+// Growth as the headline (a coloured %), the amount small underneath.
+function pctBadge(pct, strong = false) {
+    if (pct == null) return '<span class="muted">—</span>';
+    return `<span class="pct-badge ${pct >= 0 ? 'up' : 'down'}${strong ? ' strong' : ''}">${nwSigned(pct, 1)}%</span>`;
+}
+
 function renderPerformance(perf) {
     const t = perf.totals;
     const any = perf.institutions.length > 0;
+    const hasRealised = perf.institutions.some(g => g.realised_chf);
     document.getElementById('perfTiles').innerHTML = any ? `
         <div class="perf-tile"><div class="label">Put in</div><div class="value">${nwChf(t.put_in_chf)}</div></div>
         <div class="perf-tile"><div class="label">Worth now</div><div class="value">${nwChf(t.value_chf)}</div></div>
-        <div class="perf-tile"><div class="label">Growth</div><div class="value">${growthText(t.growth_chf, t.growth_pct)}</div></div>
-        <div class="perf-tile"><div class="label">Realised P&amp;L</div><div class="value">${t.realised_chf ? growthText(t.realised_chf, null) : '<span class="muted">none yet</span>'}</div></div>` : '';
+        <div class="perf-tile highlight"><div class="label">Growth</div><div class="value">${pctBadge(t.growth_pct, true)}</div>
+            <div class="sub">${nwSigned(t.growth_chf)} ${NW_CCY}</div></div>
+        ${hasRealised ? `<div class="perf-tile"><div class="label">Realised P&amp;L</div><div class="value">${growthText(t.realised_chf, null)}</div></div>` : ''}` : '';
 
-    const head = `<thead><tr><th>Investment</th><th class="num">Put in</th><th class="num">Worth now</th><th class="num">Growth</th><th class="num" title="Annualised return from dated contributions (Net Worth → Contributions)">Per year</th><th class="num">Realised</th></tr></thead>`;
+    // One "as of" line when every value has the same date; otherwise per account.
+    const dates = new Set(perf.institutions.flatMap(g => g.accounts.map(r => r.as_of)));
+    const common = dates.size === 1 ? [...dates][0] : null;
+    document.getElementById('perfAsOf').textContent = any && common ? `Values as of ${nwDate(common)}. Amounts in ${NW_CCY}.` : any ? `Amounts in ${NW_CCY}.` : '';
+
+    const head = `<thead><tr><th>Investment</th><th class="num">Put in</th><th class="num">Worth now</th><th class="num">Growth</th>
+        <th class="num" title="Annualised return from dated contributions (Net Worth → Contributions)">Per year</th>${hasRealised ? '<th class="num">Realised</th>' : ''}</tr></thead>`;
     const perYear = r => r.yearly_pct != null
-        ? `<span class="change ${r.yearly_pct >= 0 ? 'up' : 'down'}">${nwSigned(r.yearly_pct, 1)}%</span><span class="perf-asof">since ${esc(nwDate(r.yearly_since))}</span>`
+        ? `${pctBadge(r.yearly_pct)}<span class="cell-sub">since ${esc(nwDate(r.yearly_since, { month: 'short', year: 'numeric' }))}</span>`
         : r.yearly_short ? `<span class="muted" title="Less than a year of contributions: not annualised">under 1 yr</span>`
         : '<span class="muted">—</span>';
-    const line = (r, cls = '') => `
-        <tr class="${cls}">
-            <td>${cls ? `<strong>${esc(r.institution)}</strong>` : `${esc(r.account_name)} <span class="perf-asof">${esc(nwDate(r.as_of))}</span>`}</td>
-            <td class="num">${nwChf(r.put_in_chf)}</td>
-            <td class="num">${nwChf(r.value_chf)}</td>
-            <td class="num">${growthText(r.growth_chf, r.growth_pct)}</td>
+    const line = (r, group = false) => `
+        <tr class="${group ? 'perf-group' : 'perf-account'}">
+            <td>${group ? esc(r.institution) : `${esc(r.account_name)}${!common ? ` <span class="perf-asof">${esc(nwDate(r.as_of))}</span>` : ''}`}</td>
+            <td class="num">${nwFmt(r.put_in_chf)}</td>
+            <td class="num">${nwFmt(r.value_chf)}</td>
+            <td class="num">${pctBadge(r.growth_pct, group)}<span class="cell-sub">${nwSigned(r.growth_chf)}</span></td>
             <td class="num">${perYear(r)}</td>
-            <td class="num">${r.realised_chf ? nwSigned(r.realised_chf) : '<span class="muted">—</span>'}</td>
+            ${hasRealised ? `<td class="num">${r.realised_chf ? nwSigned(r.realised_chf) : '<span class="muted">—</span>'}</td>` : ''}
         </tr>`;
     document.getElementById('perfTable').innerHTML = any
         ? head + '<tbody>' + perf.institutions.map(g =>
-            line(g, 'perf-group') + g.accounts.map(r => line(r)).join('')).join('') + '</tbody>'
+            line(g, true) + g.accounts.map(r => line(r)).join('')).join('') + '</tbody>'
         : '<tr><td class="empty-state">Nothing to compare yet: record values with a quantity and average price, or with the money you put in.</td></tr>';
 
     const missing = document.getElementById('perfMissing');
@@ -213,7 +264,7 @@ function renderPerformance(perf) {
                         label: moneyTooltip,
                         footer: items => {
                             const r = h[items[0].dataIndex];
-                            return `Growth: ${nwSigned(r.growth_chf)} CHF`;
+                            return `Growth: ${nwSigned(r.growth_chf)} ${NW_CCY}`;
                         },
                     },
                 },
@@ -342,6 +393,24 @@ function renderInstitutions(rows) {
         shareRows(rows, 'institution', () => '#4f8ef7') || '<tr><td class="empty-state">No account values yet.</td></tr>';
 }
 
+// CHF | EUR switch: saves the choice as the display currency (like the dashboards' picker) and reloads.
+function renderCurrencySwitch(data) {
+    const el = document.getElementById('currencySwitch');
+    el.innerHTML = data.available_currencies.map(c =>
+        `<button type="button" data-currency="${esc(c)}" class="${c === data.currency ? 'active' : ''}" aria-pressed="${c === data.currency}">${esc(c)}</button>`).join('');
+    el.onclick = async e => {
+        const b = e.target.closest('button[data-currency]');
+        if (!b || b.classList.contains('active')) return;
+        el.querySelectorAll('button').forEach(x => x.disabled = true);
+        await fetch('/api/settings', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ display_currency: b.dataset.currency }),
+        });
+        loadNetWorthCharts();
+    };
+}
+
 async function loadNetWorthCharts() {
     const [res, lookups] = await Promise.all([
         fetch('/api/analytics/networth-charts'),
@@ -352,9 +421,16 @@ async function loadNetWorthCharts() {
         return;
     }
     const data = await res.json();
+    NW_CCY = data.currency;
+    renderCurrencySwitch(data);
+    const note = document.getElementById('nwFxNote');
+    note.hidden = data.currency === 'CHF';
+    note.textContent = data.currency === 'CHF' ? '' :
+        `Converted from CHF at the ECB rate of each date: snapshots and recorded values at theirs, latest values at today's (1 CHF = ${nwFmt(data.rate_from_chf, 4)} ${data.currency}). Percentages don't change.`;
     const categories = lookups.asset_categories || [];   // already in Config order
     renderTiles(data.networth_trend, data.investment_trend);
     renderEmergencyFund(data.emergency_fund);
+    renderCurrencyExposure(data.currency_exposure);
     renderPerformance(data.performance);
     renderNetWorthChart(data.networth_trend);
     renderAllocation(data.asset_allocation, categories);

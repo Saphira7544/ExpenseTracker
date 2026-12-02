@@ -32,9 +32,10 @@ def analytics_monthly(
 
 @router.get("/api/analytics/networth-charts")
 def analytics_networth_charts(
+    currency: Optional[str] = None,  # 'CHF' / 'EUR' — defaults to the user's display currency
     user: dict = Depends(get_current_user),
 ):
-    return get_networth_analytics_bundle(user["id"])
+    return get_networth_analytics_bundle(user["id"], currency)
 
 
 @router.get("/api/fx/rate")

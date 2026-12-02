@@ -1,5 +1,6 @@
 from datetime import date
 
+import numpy as np
 import pandas as pd
 from sqlalchemy import text
 
@@ -271,37 +272,83 @@ def get_investment_performance(user_id: int) -> dict:
     return performance([dict(r) for r in rows], contributions)
 
 
-def get_emergency_fund(user_id: int) -> dict:
-    """Cash accounts' latest values vs regular monthly spending over the last 12 complete months."""
-    from app.services.emergency_fund import emergency_fund
+def _latest_account_values(user_id: int) -> list[dict]:
+    """Each active account's latest recorded value, with its category, liquidity and currency."""
     with engine.connect() as conn:
-        accounts = conn.execute(text("""
+        rows = conn.execute(text("""
             SELECT DISTINCT ON (a.id) a.account_name, ac.name AS asset_category, ls.name AS liquidity_status,
-                   v.current_value_chf AS value_chf, v.valuation_date AS as_of
+                   c.code AS currency, v.current_value_chf AS value_chf, v.current_value_original,
+                   v.valuation_date AS as_of
             FROM networth_accounts a
             JOIN networth_valuations v ON v.account_id = a.id
             LEFT JOIN networth_asset_categories ac ON a.asset_category_id = ac.id
             LEFT JOIN networth_liquidity_statuses ls ON a.liquidity_status_id = ls.id
+            LEFT JOIN networth_currencies c ON a.currency_id = c.id
             WHERE a.user_id = :user_id AND a.is_active
             ORDER BY a.id, v.valuation_date DESC, v.id DESC
         """), {"user_id": user_id}).mappings().all()
-    lines, _, _ = _prepare(user_id, "CHF")
+    return [dict(r) for r in rows]
+
+
+def _chf_rate(target: str, since: date):
+    """A function: date ('YYYY-MM-DD', None = today) -> units of `target` per CHF (ECB, latest on or before)."""
+    if target == "CHF":
+        return lambda day: 1.0
+    fx.ensure_rates({"CHF", target}, since)
+    rates = fx.load_rates({"CHF", target})
+    cache: dict = {}
+
+    def rate(day):
+        if day not in cache:
+            when = np.array([np.datetime64(day or date.today().isoformat(), "ns")])
+            value = (fx.per_eur(when, target, rates) / fx.per_eur(when, "CHF", rates))[0]
+            cache[day] = 1.0 if np.isnan(value) else float(value)
+        return cache[day]
+    return rate
+
+
+def get_currency_exposure(user_id: int, target: str = "CHF", rate_today: float = 1.0) -> dict:
+    """What's held in each currency, seen from the display currency."""
+    from app.services.currency_exposure import exposure
+    return {**exposure(_latest_account_values(user_id), target, rate_today), "rate_date": date.today().isoformat()}
+
+
+def get_emergency_fund(user_id: int, target: str = "CHF", rate_today: float = 1.0) -> dict:
+    """Cash accounts' latest values vs regular monthly spending over the last 12 complete
+    months, both in the display currency (keys keep their _chf names)."""
+    from app.services.emergency_fund import emergency_fund
+    accounts = [{**a, "value_chf": float(a["value_chf"]) * rate_today} for a in _latest_account_values(user_id)]
+    lines, _, _ = _prepare(user_id, target)
     this_month = pd.Timestamp(date.today()).to_period("M")
     first = (this_month - 12).strftime("%Y-%m")
     recent = lines[core.periods(lines, "%Y-%m") >= first] if not lines.empty else lines
     avg = core.monthly_average(recent, this_month.strftime("%Y-%m"))
     spending = -avg["regular_expenses"] if avg else None
     window = {"from": avg["from"], "to": avg["to"], "months": avg["months"]} if avg else None
-    return emergency_fund([dict(r) for r in accounts], spending, window)
+    return emergency_fund(accounts, spending, window)
 
 
-def get_networth_analytics_bundle(user_id: int) -> dict:
-    return {
-        "emergency_fund": get_emergency_fund(user_id),
+def get_networth_analytics_bundle(user_id: int, currency: str | None = None) -> dict:
+    """Everything on Net Worth Analytics, in CHF or the chosen display currency."""
+    from app.services.networth_display import convert_bundle
+    target = currency if currency in SUPPORTED_DISPLAY_CURRENCIES else get_settings(user_id)["display_currency"]
+    bundle = {
         "performance": get_investment_performance(user_id),
         "institution_allocation": get_institution_allocation(user_id),
         "networth_trend": get_networth_trend(user_id),
         "investment_trend": get_investment_trend(user_id),
         "asset_allocation": get_asset_allocation(user_id),
         "liquidity_split": get_liquidity_split(user_id),
+    }
+    dates = [str(r["snapshot_date"])[:10] for r in bundle["networth_trend"]] + [r["date"] for r in bundle["investment_trend"]]
+    rate = _chf_rate(target, date.fromisoformat(min(dates)) if dates else date.today())
+    if target != "CHF":
+        bundle = convert_bundle(bundle, rate)
+    return {
+        **bundle,
+        "emergency_fund": get_emergency_fund(user_id, target, rate(None)),
+        "currency_exposure": get_currency_exposure(user_id, target, rate(None)),
+        "currency": target,
+        "available_currencies": SUPPORTED_DISPLAY_CURRENCIES,
+        "rate_from_chf": rate(None),
     }

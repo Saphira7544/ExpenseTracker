@@ -172,3 +172,21 @@
 .transfers-list td:first-child { width: 28px; }
 .muted-row td { color: #94a3b8; }
 
+
+/* Emergency fund */
+.ef-layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 28px; align-items: start; }
+@media (max-width: 1100px) { .ef-layout { grid-template-columns: minmax(0, 1fr); } }
+.ef-months { font-size: 40px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ef-months span { font-size: 18px; font-weight: 600; color: #64748b; }
+.ef-line { margin: 4px 0 14px; color: #475569; font-size: 13px; }
+.ef-gauge { position: relative; height: 14px; border-radius: 7px; overflow: visible; background: #f1f5f9; }
+.ef-gauge .zone { position: absolute; top: 0; bottom: 0; }
+.ef-gauge .zone:first-child { border-radius: 7px 0 0 7px; }
+.ef-gauge .zone:nth-child(3) { border-radius: 0 7px 7px 0; }
+.ef-gauge .marker { position: absolute; top: -4px; width: 6px; height: 22px; margin-left: -3px; border-radius: 3px; box-shadow: 0 0 0 2px #fff; }
+.ef-scale { position: relative; height: 18px; margin-top: 4px; font-size: 11px; color: #94a3b8; }
+.ef-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.ef-scale span:first-child { transform: none; }
+.ef-scale span:last-child { transform: translateX(-100%); }
+.ef-verdict { margin: 10px 0 2px; font-weight: 600; color: #0f172a; font-size: 14px; }
+.ef-basis { margin: 0; font-size: 12px; color: #94a3b8; }

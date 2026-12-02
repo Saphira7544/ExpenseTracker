@@ -271,8 +271,33 @@ def get_investment_performance(user_id: int) -> dict:
     return performance([dict(r) for r in rows], contributions)
 
 
+def get_emergency_fund(user_id: int) -> dict:
+    """Cash accounts' latest values vs regular monthly spending over the last 12 complete months."""
+    from app.services.emergency_fund import emergency_fund
+    with engine.connect() as conn:
+        accounts = conn.execute(text("""
+            SELECT DISTINCT ON (a.id) a.account_name, ac.name AS asset_category, ls.name AS liquidity_status,
+                   v.current_value_chf AS value_chf, v.valuation_date AS as_of
+            FROM networth_accounts a
+            JOIN networth_valuations v ON v.account_id = a.id
+            LEFT JOIN networth_asset_categories ac ON a.asset_category_id = ac.id
+            LEFT JOIN networth_liquidity_statuses ls ON a.liquidity_status_id = ls.id
+            WHERE a.user_id = :user_id AND a.is_active
+            ORDER BY a.id, v.valuation_date DESC, v.id DESC
+        """), {"user_id": user_id}).mappings().all()
+    lines, _, _ = _prepare(user_id, "CHF")
+    this_month = pd.Timestamp(date.today()).to_period("M")
+    first = (this_month - 12).strftime("%Y-%m")
+    recent = lines[core.periods(lines, "%Y-%m") >= first] if not lines.empty else lines
+    avg = core.monthly_average(recent, this_month.strftime("%Y-%m"))
+    spending = -avg["regular_expenses"] if avg else None
+    window = {"from": avg["from"], "to": avg["to"], "months": avg["months"]} if avg else None
+    return emergency_fund([dict(r) for r in accounts], spending, window)
+
+
 def get_networth_analytics_bundle(user_id: int) -> dict:
     return {
+        "emergency_fund": get_emergency_fund(user_id),
         "performance": get_investment_performance(user_id),
         "institution_allocation": get_institution_allocation(user_id),
         "networth_trend": get_networth_trend(user_id),

@@ -107,6 +107,42 @@ function renderTiles(trend, investments) {
     document.getElementById('tiles').innerHTML = tiles.join('');
 }
 
+// ---------- emergency fund ----------
+
+const EF_COLORS = { low: '#dc2626', ok: '#d97706', comfortable: '#16a34a' };
+
+function renderEmergencyFund(ef) {
+    const summary = document.getElementById('efSummary');
+    const [low, high] = ef.target_months;
+    if (ef.months == null) {
+        summary.innerHTML = '<p class="empty-state">Upload a few complete months of transactions to see how long your cash would last.</p>';
+    } else {
+        const scale = Math.max(high * 2, Math.ceil(ef.months + 1));
+        const at = m => `${Math.min(m, scale) / scale * 100}%`;
+        const w = ef.spending_window;
+        const verdict = ef.status === 'low' ? `Below the 3-month minimum: about ${nwChf(ef.short_of_minimum_chf)} short.`
+            : ef.status === 'ok' ? 'Within the 3 to 6 month range.'
+            : `More than 6 months: about ${nwChf(ef.above_target_chf)} beyond that could be invested instead.`;
+        summary.innerHTML = `
+            <div class="ef-months" style="color:${EF_COLORS[ef.status]}">${nwFmt(ef.months, 1)} <span>months</span></div>
+            <p class="ef-line">${nwChf(ef.cash_chf)} in cash ÷ ${nwChf(ef.monthly_spending_chf)} regular spending a month</p>
+            <div class="ef-gauge" role="img" aria-label="${nwFmt(ef.months, 1)} months on a scale to ${scale}">
+                <span class="zone" style="left:0; width:${at(low)}; background:#fee2e2"></span>
+                <span class="zone" style="left:${at(low)}; width:calc(${at(high)} - ${at(low)}); background:#fef3c7"></span>
+                <span class="zone" style="left:${at(high)}; right:0; background:#dcfce7"></span>
+                <span class="marker" style="left:${at(ef.months)}; background:${EF_COLORS[ef.status]}"></span>
+            </div>
+            <div class="ef-scale"><span style="left:0">0</span><span style="left:${at(low)}">${low}</span><span style="left:${at(high)}">${high}</span><span style="left:100%">${scale} months</span></div>
+            <p class="ef-verdict">${verdict}</p>
+            ${w ? `<p class="ef-basis">Spending from ${esc(nwDate(w.from + '-01', { month: 'short', year: 'numeric' }))} to ${esc(nwDate(w.to + '-01', { month: 'short', year: 'numeric' }))}, trips left out.</p>` : ''}`;
+    }
+    document.getElementById('efAccounts').innerHTML = ef.accounts.length
+        ? '<thead><tr><th>Counted as cash</th><th class="num">CHF</th></tr></thead><tbody>' +
+          ef.accounts.map(a => `<tr><td>${esc(a.account_name)} <span class="perf-asof">${esc(nwDate(a.as_of))}</span></td><td class="num">${nwFmt(a.value_chf)}</td></tr>`).join('') +
+          `<tr class="perf-group"><td><strong>Total</strong></td><td class="num"><strong>${nwFmt(ef.cash_chf)}</strong></td></tr></tbody>`
+        : '<tr><td class="empty-state">No liquid cash or savings accounts with a value yet.</td></tr>';
+}
+
 // ---------- money put in vs growth ----------
 
 const PUT_IN = '#94a3b8';
@@ -318,6 +354,7 @@ async function loadNetWorthCharts() {
     const data = await res.json();
     const categories = lookups.asset_categories || [];   // already in Config order
     renderTiles(data.networth_trend, data.investment_trend);
+    renderEmergencyFund(data.emergency_fund);
     renderPerformance(data.performance);
     renderNetWorthChart(data.networth_trend);
     renderAllocation(data.asset_allocation, categories);

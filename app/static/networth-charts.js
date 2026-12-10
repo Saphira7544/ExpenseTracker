@@ -138,7 +138,7 @@ function renderEmergencyFund(ef) {
             ${w ? `<p class="ef-basis">Spending from ${esc(nwDate(w.from + '-01', { month: 'short', year: 'numeric' }))} to ${esc(nwDate(w.to + '-01', { month: 'short', year: 'numeric' }))}, trips left out.</p>` : ''}`;
     }
     document.getElementById('efAccounts').innerHTML = ef.accounts.length
-        ? '<thead><tr><th>Counted as cash</th><th class="num">${NW_CCY}</th></tr></thead><tbody>' +
+        ? `<thead><tr><th>Counted as cash</th><th class="num">Value (${esc(NW_CCY)})</th></tr></thead><tbody>` +
           ef.accounts.map(a => `<tr><td>${esc(a.account_name)} <span class="perf-asof">${esc(nwDate(a.as_of))}</span></td><td class="num">${nwFmt(a.value_chf)}</td></tr>`).join('') +
           `<tr class="perf-group"><td><strong>Total</strong></td><td class="num"><strong>${nwFmt(ef.cash_chf)}</strong></td></tr></tbody>`
         : '<tr><td class="empty-state">No liquid cash or savings accounts with a value yet.</td></tr>';
@@ -146,7 +146,7 @@ function renderEmergencyFund(ef) {
 
 // ---------- currency exposure ----------
 
-const CURRENCY_COLORS = { CHF: '#dc2626', EUR: '#2a78d6', USD: '#1baf7a' };
+const CURRENCY_COLORS = { CHF: '#dc2626', EUR: '#2a78d6', USD: '#1baf7a', 'Foreign (via fund)': '#a78bfa' };
 const currencyColor = (code, i) => CURRENCY_COLORS[code] || ASSET_PALETTE[(i + 3) % ASSET_PALETTE.length];
 
 function renderCurrencyExposure(fx) {
@@ -158,7 +158,8 @@ function renderCurrencyExposure(fx) {
         return;
     }
     const money = (n, d = 0) => `${fx.home} ${nwFmt(Number(n) || 0, d)}`;
-    const others = fx.currencies.filter(c => c.currency !== fx.home).map(c => c.currency);
+    const others = fx.currencies.filter(c => c.currency !== fx.home)
+        .map(c => c.currency === 'Foreign (via fund)' ? "funds' foreign holdings" : c.currency);
     summary.innerHTML = `
         <div class="fx-headline">
             <div class="ef-months">${nwFmt(fx.foreign_pct)}% <span>outside ${esc(fx.home)}</span></div>
@@ -411,6 +412,83 @@ function renderCurrencySwitch(data) {
     };
 }
 
+// ---------- Swiss tax: taxable wealth and pillar 3a (always CHF) ----------
+
+const chf = (n, d = 0) => `CHF ${nwFmt(Number(n) || 0, d)}`;
+
+async function loadSwissTax(year) {
+    const res = await fetch(`/api/analytics/swiss-tax${year ? `?year=${year}` : ''}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    const select = document.getElementById('taxYear');
+    select.innerHTML = data.years.map(y => `<option value="${y}"${y === data.year ? ' selected' : ''}>${y}</option>`).join('');
+    select.onchange = () => loadSwissTax(Number(select.value));
+    renderTaxableWealth(data.taxable_wealth);
+    renderPillar3a(data.pillar3a);
+}
+
+function renderTaxableWealth(t) {
+    const above = t.above_threshold_chf > 0;
+    document.getElementById('taxSummary').innerHTML = `
+        <div class="tax-headline">
+            <div><div class="ef-months">${chf(t.total_chf)}</div>
+                <p class="ef-line">taxable on ${esc(nwDate(t.year_end))}</p></div>
+            <div class="tax-threshold">
+                <span class="tax-threshold-label">Tax-free up to <strong>${chf(t.threshold_chf)}</strong>
+                    ${t.threshold_label ? `<span class="muted">(${esc(t.threshold_label)})</span>` : ''}
+                    <button type="button" class="icon-btn small" id="taxThresholdEdit" title="Change the threshold"><i class="fa-solid fa-pen"></i></button></span>
+                <span class="tax-verdict ${above ? 'above' : 'below'}">${above ? `${chf(t.above_threshold_chf)} above it` : 'Below threshold'}</span>
+            </div>
+        </div>`;
+    document.getElementById('taxThresholdEdit').onclick = async () => {
+        const amount = prompt('Tax-free wealth threshold (CHF):', t.threshold_chf);
+        if (amount === null || amount.trim() === '' || isNaN(Number(amount)) || Number(amount) < 0) return;
+        const label = prompt('Label (e.g. canton and status):', t.threshold_label);
+        if (label === null) return;
+        await fetch('/api/analytics/swiss-tax/threshold', {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ threshold: Number(amount), label }),
+        });
+        loadSwissTax(t.year);
+    };
+    document.getElementById('taxTable').innerHTML = t.accounts.length ? `
+        <thead><tr><th>Account</th><th>Institution</th><th class="num">Value</th><th class="num">Rate to CHF</th><th class="num">CHF</th></tr></thead>
+        <tbody>${t.accounts.map(a => `<tr>
+            <td>${esc(a.account_name)} <span class="perf-asof">${esc(nwDate(a.as_of))}</span></td>
+            <td>${esc(a.institution || '—')}</td>
+            <td class="num">${a.value_original != null ? `${esc(a.currency)} ${nwFmt(a.value_original)}` : '—'}</td>
+            <td class="num">${a.currency === 'CHF' ? '<span class="muted">1</span>' : a.rate_to_chf != null ? nwFmt(a.rate_to_chf, 4) : '—'}</td>
+            <td class="num">${nwFmt(a.value_chf)}</td></tr>`).join('')}
+        <tr class="perf-group"><td colspan="4"><strong>Total</strong></td><td class="num"><strong>${nwFmt(t.total_chf)}</strong></td></tr></tbody>`
+        : '<tr><td class="empty-state">No values recorded on or before this date.</td></tr>';
+}
+
+function renderPillar3a(p) {
+    const pct = Math.min(100, p.used_pct || 0);
+    const done = p.remaining_chf <= 0;
+    document.getElementById('p3aSummary').innerHTML = `
+        <div class="ef-months">${chf(p.paid_chf)} <span>of ${chf(p.limit_chf)}</span></div>
+        <div class="p3a-bar" role="img" aria-label="${nwFmt(pct, 0)}% of the maximum paid"><span style="width:${pct}%" class="${done ? 'full' : ''}"></span></div>
+        <div class="p3a-facts">
+            <div><span>Paid</span><strong>${chf(p.paid_chf)}</strong></div>
+            <div><span>Remaining</span><strong class="${done ? 'up' : ''}">${chf(p.remaining_chf)}</strong></div>
+            <div><span>Deadline</span><strong>${esc(nwDate(p.deadline, { day: 'numeric', month: 'short' }))}</strong></div>
+        </div>
+        ${p.over_chf > 0 ? `<p class="ef-verdict down">${chf(p.over_chf)} over the maximum: the extra can't be deducted.</p>` : ''}
+        <p class="ef-basis">Maximum for ${p.year}: ${chf(p.limit_chf)}${p.source === 'default' ? (p.from_year && p.from_year !== p.year ? ` (from ${p.from_year})` : ' (default)') : ''}
+            <button type="button" class="link-btn" id="p3aLimitEdit">change</button></p>
+        ${p.payments.length ? `<ul class="p3a-payments">${p.payments.map(x => `<li><span>${esc(nwDate(x.date))} · ${esc(x.account_name || '')}</span><span>${chf(x.amount_chf)}</span></li>`).join('')}</ul>`
+            : '<p class="ef-basis">No 3a payments recorded this year. Add them in Net Worth → Contributions.</p>'}`;
+    document.getElementById('p3aLimitEdit').onclick = async () => {
+        const v = prompt(`Pillar 3a maximum for ${p.year} (CHF):`, p.limit_chf);
+        if (v === null || !(Number(v) > 0)) return;
+        await fetch(`/api/analytics/swiss-tax/3a-limit/${p.year}`, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit_chf: Number(v) }),
+        });
+        loadSwissTax(p.year);
+    };
+}
+
 async function loadNetWorthCharts() {
     const [res, lookups] = await Promise.all([
         fetch('/api/analytics/networth-charts'),
@@ -436,6 +514,7 @@ async function loadNetWorthCharts() {
     renderAllocation(data.asset_allocation, categories);
     renderInstitutions(data.institution_allocation);
     renderInvestmentChart(data.investment_trend);
+    loadSwissTax();
 }
 
 document.addEventListener('DOMContentLoaded', loadNetWorthCharts);

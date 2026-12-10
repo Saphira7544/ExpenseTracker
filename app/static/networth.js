@@ -501,6 +501,7 @@ function openAccountDialog(account = null) {
   $("accCurrency").innerHTML = lookupOptions(L.currencies, account?.currency_id ?? null, "— Currency —");
   $("accLiquidity").innerHTML = lookupOptions(L.liquidity_statuses, account?.liquidity_status_id ?? null, "— Liquidity —");
   $("accActive").checked = account ? account.is_active : true;
+  $("accForeignShare").value = account?.foreign_share_pct ?? "";
   openModal("accountModal");
   $("accName").focus();
 }
@@ -522,6 +523,7 @@ $("accountForm").onsubmit = async e => {
     currency_id: Number($("accCurrency").value) || null,
     liquidity_status_id: Number($("accLiquidity").value) || null,
     is_active: $("accActive").checked,
+    foreign_share_pct: $("accForeignShare").value === "" ? null : Number($("accForeignShare").value),
   };
   const res = await fetch(editingAccountId ? `/api/networth/accounts/${editingAccountId}` : "/api/networth/accounts", {
     method: editingAccountId ? "PATCH" : "POST",
@@ -545,11 +547,42 @@ function accountCurrency(accountId) {
 }
 
 function onAccountChanged() {
+  // Pensions are valued as a whole: holdings stay folded away (still openable).
+  const account = data.accounts.find(a => a.id === Number($("valAccount").value));
+  const isPension = /^retirement/i.test(account?.account_type || "");
+  const hasHoldings = $("valQuantity").value !== "" || $("valPrice").value !== "";
+  $("valHoldings").open = !isPension || hasHoldings;
   const ccy = accountCurrency(Number($("valAccount").value));
   $("valCurrencyLabel").textContent = ccy || "account currency";
   const isChf = ccy === "CHF";
   $("valFxFetch").style.display = ccy && !isChf ? "" : "none";
+  $("valFxHint").textContent = "";
   if (isChf) { $("valFx").value = 1; recomputeChf(); }
+  // A new value takes the ECB rate of its date; an existing one keeps the rate it was saved with.
+  else if (ccy && !editingValuationId) fetchRate();
+}
+
+// The ECB rate (to CHF) for the dialog's account and date. Only the latest request counts.
+let rateRequest = 0;
+async function fetchRate() {
+  const ccy = accountCurrency(Number($("valAccount").value));
+  if (!ccy || ccy === "CHF") return;
+  const day = $("valDate").value || todayLocal();
+  const mine = ++rateRequest;
+  $("valFxHint").textContent = "fetching…";
+  const res = await fetch(`/api/fx/rate?from_currency=${encodeURIComponent(ccy)}&to_currency=CHF&on=${day}`);
+  if (mine !== rateRequest) return;
+  if (!res.ok) { $("valFxHint").textContent = ""; $("valueError").textContent = await apiError(res); return; }
+  const r = await res.json();
+  $("valFx").value = r.rate;
+  $("valFxHint").textContent = `ECB, ${nwShortDate(r.rate_date)}`;
+  $("valueError").textContent = "";
+  recomputeChf();
+}
+
+function nwShortDate(iso) {
+  const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
 function recomputeOriginal() {
@@ -605,17 +638,10 @@ function recomputeSummary() {
 ["valAvgPrice", "valInvested", "valInterest", "valChf"].forEach(id => $(id).addEventListener("input", recomputeSummary));
 $("valAccount").addEventListener("change", onAccountChanged);
 
-$("valFxFetch").onclick = async () => {
-  const ccy = accountCurrency(Number($("valAccount").value));
-  const day = $("valDate").value || todayLocal();
-  const res = await fetch(`/api/fx/rate?from_currency=${encodeURIComponent(ccy)}&to_currency=CHF&on=${day}`);
-  if (!res.ok) { $("valueError").textContent = await apiError(res); return; }
-  const r = await res.json();
-  $("valFx").value = r.rate;
-  $("valFx").title = `ECB reference rate of ${r.rate_date}`;
-  $("valueError").textContent = "";
-  recomputeChf();
-};
+$("valFxFetch").onclick = e => { e.preventDefault(); fetchRate(); };
+// A new date means a new rate (also when editing an old value).
+$("valDate").addEventListener("change", fetchRate);
+$("valFx").addEventListener("input", () => { $("valFxHint").textContent = "set by hand"; });
 
 function openValueDialog({ account = null, valuation = null } = {}) {
   editingValuationId = valuation ? valuation.id : null;

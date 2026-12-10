@@ -125,6 +125,9 @@
         <label>Account type <select id="accType"></select></label>
         <label>Currency <select id="accCurrency"></select></label>
         <label>Liquidity <select id="accLiquidity"></select></label>
+        <label>Underlying foreign-currency share (%) <span class="field-hint">optional, e.g. a CHF fund holding world shares</span>
+          <input type="number" id="accForeignShare" min="0" max="100" step="any" placeholder="empty = all in the account currency">
+        </label>
         <label class="checkbox-label"><input type="checkbox" id="accActive" checked> Active</label>
       </div>
       <p class="form-error" id="accountError" role="alert"></p>
@@ -151,21 +154,23 @@
         <label><span class="label-text">Date <span class="req" aria-hidden="true">*</span></span> <input type="date" id="valDate" required></label>
       </div>
 
-      <p class="form-section-title">Holdings <span class="field-hint">(optional, for ETFs/stocks: fills in the value)</span></p>
-      <div class="form-grid">
-        <label>Quantity <input type="number" step="any" id="valQuantity" placeholder="e.g. 26.75"></label>
-        <label>Price per unit <input type="number" step="any" id="valPrice" placeholder="e.g. 823.30"></label>
-        <label>Avg. purchase price <input type="number" step="any" id="valAvgPrice" placeholder="cost basis per unit"></label>
-      </div>
+      <details class="holdings-section" id="valHoldings" open>
+        <summary class="form-section-title">Holdings <span class="field-hint">(optional, for ETFs/stocks: fills in the value)</span></summary>
+        <div class="form-grid">
+          <label>Quantity <input type="number" step="any" id="valQuantity" placeholder="e.g. 26.75"></label>
+          <label>Price per unit <input type="number" step="any" id="valPrice" placeholder="e.g. 823.30"></label>
+          <label>Avg. purchase price <input type="number" step="any" id="valAvgPrice" placeholder="cost basis per unit"></label>
+        </div>
+      </details>
 
       <p class="form-section-title">Value</p>
       <div class="form-grid">
-        <label>Value in <span id="valCurrencyLabel">account currency</span>
+        <label><span class="label-text">Value in <span id="valCurrencyLabel">account currency</span></span>
           <input type="number" step="any" id="valOriginal" placeholder="0.00">
         </label>
-        <label>Rate to CHF
+        <label><span class="label-text">Rate to CHF <span class="field-hint" id="valFxHint"></span>
+            <button type="button" class="inline-link" id="valFxFetch" title="Fetch the ECB rate for the date again">ECB rate</button></span>
           <input type="number" step="any" id="valFx" placeholder="1.00">
-          <button type="button" class="inline-link" id="valFxFetch">Use ECB rate for this date</button>
         </label>
         <label><span class="label-text">Value in CHF <span class="req" aria-hidden="true">*</span></span> <span class="field-hint">used for net worth, or filled in from the value and rate</span>
           <input type="number" step="any" id="valChf" placeholder="0.00" required>

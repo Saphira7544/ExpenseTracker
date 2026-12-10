@@ -30,3 +30,17 @@ def test_seen_from_euros():
 def test_no_currency_counts_as_chf_and_nothing_gives_zeros():
     assert exposure([acc("Cash", None, 100)])["currencies"][0]["currency"] == "CHF"
     assert exposure([])["foreign_pct"] == 0.0
+
+
+def test_look_through_share_counts_as_foreign_via_fund():
+    r = exposure([{"account_name": "3a", "currency": "CHF", "value_chf": 1000, "foreign_share_pct": 60},
+                  {"account_name": "UBS", "currency": "CHF", "value_chf": 1000}])
+    by = {c["currency"]: c for c in r["currencies"]}
+    assert by["CHF"]["value"] == 1400.0 and by["Foreign (via fund)"]["value"] == 600.0
+    assert by["Foreign (via fund)"]["accounts"] == [{"account_name": "3a (60%)", "value": 600.0}]
+    assert (r["foreign"], r["foreign_pct"], r["move_10pct"]) == (600.0, 30.0, 60.0)
+
+
+def test_no_share_set_keeps_the_account_currency():
+    r = exposure([{"account_name": "3a", "currency": "CHF", "value_chf": 1000, "foreign_share_pct": None}])
+    assert [c["currency"] for c in r["currencies"]] == ["CHF"]

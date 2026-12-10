@@ -5,17 +5,32 @@ at its latest value. Seen from a home currency (CHF by default, or EUR): amounts
 are converted from CHF at one rate (so they match the rest of the page), and
 everything held in another currency moves with exchange rates. `move_10pct` is what a 10% change against the home currency would add or
 take away.
+
+Look-through: an account can say what share of its value is really invested in
+foreign currencies (`foreign_share_pct`, e.g. a CHF pension fund holding world
+equities). That share counts as "Foreign (via fund)" instead of the account's
+currency; without it nothing changes.
 """
+
+VIA_FUND = "Foreign (via fund)"
 
 
 def exposure(accounts: list[dict], home: str = "CHF", rate_from_chf: float = 1.0) -> dict:
-    """accounts: account_name, currency, value_chf (latest).
+    """accounts: account_name, currency, value_chf (latest), foreign_share_pct (optional).
     rate_from_chf: units of the home currency per CHF."""
     home = home.upper()
     groups: dict[str, list[dict]] = {}
     for a in accounts:
-        if a.get("value_chf"):
-            groups.setdefault((a.get("currency") or "CHF").upper(), []).append({**a, "value": float(a["value_chf"]) * rate_from_chf})
+        if not a.get("value_chf"):
+            continue
+        value = float(a["value_chf"]) * rate_from_chf
+        share = a.get("foreign_share_pct")
+        share = min(max(float(share), 0.0), 100.0) / 100 if share is not None else 0.0
+        if share:
+            groups.setdefault(VIA_FUND, []).append({**a, "value": value * share,
+                                                    "account_name": f"{a['account_name']} ({share * 100:g}%)"})
+        if share < 1:
+            groups.setdefault((a.get("currency") or "CHF").upper(), []).append({**a, "value": value * (1 - share)})
     total = sum(a["value"] for items in groups.values() for a in items)
     currencies = []
     for code, items in groups.items():

@@ -161,14 +161,10 @@ def get_investment_trend(user_id: int) -> list[dict]:
             FROM networth_valuations v
             JOIN networth_accounts a ON v.account_id = a.id
             LEFT JOIN networth_asset_categories ac ON a.asset_category_id = ac.id
+            LEFT JOIN networth_account_types at ON a.account_type_id = at.id
             WHERE v.user_id = :user_id
-              AND (
-                LOWER(COALESCE(ac.name, '')) LIKE '%%invest%%'
-                OR LOWER(COALESCE(ac.name, '')) LIKE '%%stock%%'
-                OR LOWER(COALESCE(ac.name, '')) LIKE '%%etf%%'
-                OR LOWER(COALESCE(ac.name, '')) LIKE '%%fund%%'
-                OR LOWER(COALESCE(ac.name, '')) LIKE '%%crypto%%'
-              )
+              -- Accounts whose type (Net Worth Config) is an investment account, cash at the broker included.
+              AND LOWER(COALESCE(at.name, '')) LIKE '%%invest%%'
             GROUP BY v.valuation_date, ac.name, a.account_name
             ORDER BY v.valuation_date ASC
         """), {"user_id": user_id}).mappings().all()
@@ -276,12 +272,15 @@ def _latest_account_values(user_id: int) -> list[dict]:
     """Each active account's latest recorded value, with its category, liquidity and currency."""
     with engine.connect() as conn:
         rows = conn.execute(text("""
-            SELECT DISTINCT ON (a.id) a.account_name, ac.name AS asset_category, ls.name AS liquidity_status,
-                   c.code AS currency, v.current_value_chf AS value_chf, v.current_value_original,
+            SELECT DISTINCT ON (a.id) a.account_name, ac.name AS asset_category, at.name AS account_type,
+                   ls.name AS liquidity_status,
+                   c.code AS currency, a.foreign_share_pct,
+                   v.current_value_chf AS value_chf, v.current_value_original,
                    v.valuation_date AS as_of
             FROM networth_accounts a
             JOIN networth_valuations v ON v.account_id = a.id
             LEFT JOIN networth_asset_categories ac ON a.asset_category_id = ac.id
+            LEFT JOIN networth_account_types at ON a.account_type_id = at.id
             LEFT JOIN networth_liquidity_statuses ls ON a.liquidity_status_id = ls.id
             LEFT JOIN networth_currencies c ON a.currency_id = c.id
             WHERE a.user_id = :user_id AND a.is_active
@@ -326,6 +325,75 @@ def get_emergency_fund(user_id: int, target: str = "CHF", rate_today: float = 1.
     spending = -avg["regular_expenses"] if avg else None
     window = {"from": avg["from"], "to": avg["to"], "months": avg["months"]} if avg else None
     return emergency_fund(accounts, spending, window)
+
+
+def get_tax_settings(user_id: int) -> dict:
+    from app.services.swiss_tax import DEFAULT_THRESHOLD, DEFAULT_THRESHOLD_LABEL
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT wealth_tax_threshold, wealth_tax_label FROM networth_tax_settings WHERE user_id = :u"),
+                           {"u": user_id}).first()
+    return {"threshold": float(row[0]) if row else DEFAULT_THRESHOLD, "label": row[1] if row else DEFAULT_THRESHOLD_LABEL}
+
+
+def save_tax_settings(user_id: int, threshold: float, label: str) -> None:
+    with engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO networth_tax_settings (user_id, wealth_tax_threshold, wealth_tax_label) VALUES (:u, :t, :l)
+            ON CONFLICT (user_id) DO UPDATE SET wealth_tax_threshold = :t, wealth_tax_label = :l
+        """), {"u": user_id, "t": threshold, "l": label.strip()})
+        conn.commit()
+
+
+def save_3a_limit(user_id: int, year: int, limit_chf: float) -> None:
+    with engine.connect() as conn:
+        conn.execute(text("""
+            INSERT INTO pillar3a_limits (user_id, year, limit_chf) VALUES (:u, :y, :l)
+            ON CONFLICT (user_id, year) DO UPDATE SET limit_chf = :l
+        """), {"u": user_id, "y": year, "l": limit_chf})
+        conn.commit()
+
+
+def get_swiss_tax(user_id: int, year: int) -> dict:
+    """Taxable wealth on 31 Dec of `year` and pillar 3a paid that year, always in CHF."""
+    from app.services.swiss_tax import limit_for, pillar3a, taxable_wealth
+    with engine.connect() as conn:
+        valuations = conn.execute(text("""
+            SELECT v.id, v.account_id, a.account_name, i.name AS institution, c.code AS currency,
+                   COALESCE(at.tax_exempt, FALSE) AS tax_exempt, v.valuation_date,
+                   v.current_value_original, v.exchange_rate_to_chf, v.current_value_chf
+            FROM networth_valuations v
+            JOIN networth_accounts a ON v.account_id = a.id
+            LEFT JOIN networth_institutions i ON a.institution_id = i.id
+            LEFT JOIN networth_currencies c ON a.currency_id = c.id
+            LEFT JOIN networth_account_types at ON a.account_type_id = at.id
+            WHERE v.user_id = :u AND a.is_active
+        """), {"u": user_id}).mappings().all()
+        contributions = conn.execute(text("""
+            SELECT k.contribution_date, k.amount, k.currency, a.account_name
+            FROM networth_contributions k
+            JOIN networth_accounts a ON k.account_id = a.id
+            JOIN networth_account_types at ON a.account_type_id = at.id
+            WHERE k.user_id = :u AND LOWER(TRIM(at.name)) = 'retirement - 3a'
+              AND EXTRACT(YEAR FROM k.contribution_date) = :y
+        """), {"u": user_id, "y": year}).mappings().all()
+        limits = {r[0]: float(r[1]) for r in conn.execute(
+            text("SELECT year, limit_chf FROM pillar3a_limits WHERE user_id = :u"), {"u": user_id}).all()}
+    paid = []
+    for k in contributions:
+        ccy = (k["currency"] or "CHF").upper()
+        amount = float(k["amount"])
+        if ccy != "CHF":                      # 3a accounts are in CHF; convert anything else at that day's ECB rate
+            r = fx.rate_on(ccy, "CHF", k["contribution_date"])
+            amount = amount * r["rate"] if r else amount
+        paid.append({**k, "amount_chf": amount})
+    settings = get_tax_settings(user_id)
+    first = min((v["valuation_date"].year for v in valuations), default=date.today().year)
+    return {
+        "year": year,
+        "years": list(range(max(date.today().year, year), min(first, year) - 1, -1)),
+        "taxable_wealth": taxable_wealth([dict(v) for v in valuations], year, settings["threshold"], settings["label"]),
+        "pillar3a": pillar3a(paid, year, limit_for(year, limits)),
+    }
 
 
 def get_networth_analytics_bundle(user_id: int, currency: str | None = None) -> dict:

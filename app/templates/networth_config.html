@@ -19,7 +19,7 @@ const LISTS = [
   { key: "asset_categories", title: "Asset categories", icon: "fa-layer-group", field: "asset_category_id",
     hint: "What the money is: cash, ETFs, pension… (used for the allocation chart).", placeholder: "e.g. Crypto" },
   { key: "account_types", title: "Account types", icon: "fa-folder-tree", field: "account_type_id",
-    hint: "How the account works: checking, savings, investment…", placeholder: "e.g. Brokerage" },
+    hint: "How the account works: checking, savings, investment… \"Tax-exempt\" types (2nd pillar, 3a) are left out of taxable wealth.", placeholder: "e.g. Brokerage" },
   { key: "currencies", title: "Currencies", icon: "fa-coins", field: "currency_id",
     hint: "Currencies your accounts are held in (3-letter codes).", placeholder: "e.g. GBP", upper: true },
   { key: "liquidity_statuses", title: "Liquidity", icon: "fa-droplet", field: "liquidity_status_id",
@@ -47,15 +47,21 @@ function itemRow(list, item, index, items) {
   const isRenaming = renaming && renaming.key === list.key && renaming.id === item.id;
   const name = isRenaming
     ? `<input class="rename" value="${esc(item.value)}" data-rename="${item.id}" aria-label="New name">`
-    : `<span class="lookup-name" title="${esc(item.value)}">${esc(item.value)}</span>`;
+    : `<span class="lookup-name">${esc(item.value)}</span>`;
   return `
     <li class="lookup-item ${item.is_active ? "" : "inactive"}" data-id="${item.id}">
       <span class="order-btns">
         <button type="button" data-action="up" title="Move up" ${index === 0 ? "disabled" : ""}><i class="fa-solid fa-chevron-up"></i></button>
         <button type="button" data-action="down" title="Move down" ${index === items.length - 1 ? "disabled" : ""}><i class="fa-solid fa-chevron-down"></i></button>
       </span>
-      ${name}
-      <span class="usage">${used ? `${used} account${used === 1 ? "" : "s"}` : "unused"}</span>
+      <span class="lookup-main">
+        ${name}
+        <span class="lookup-meta">
+          <span class="usage">${used ? `${used} account${used === 1 ? "" : "s"}` : "unused"}</span>
+          ${list.key === "account_types" ? `<label class="tax-flag ${item.tax_exempt ? "on" : ""}" title="Exempt from wealth tax: left out of taxable wealth">
+            <input type="checkbox" data-action="tax" ${item.tax_exempt ? "checked" : ""} aria-label="Exempt from wealth tax"> Tax-exempt</label>` : ""}
+        </span>
+      </span>
       <label class="switch" title="${item.is_active ? "Active: offered when adding accounts" : "Inactive: hidden from new accounts"}">
         <input type="checkbox" data-action="toggle" ${item.is_active ? "checked" : ""} aria-label="Active"><span></span>
       </label>
@@ -145,6 +151,15 @@ grid.addEventListener("click", async e => {
 });
 
 grid.addEventListener("change", async e => {
+  if (e.target.dataset.action === "tax") {
+    const id = Number(e.target.closest(".lookup-item").dataset.id);
+    const res = await fetch(`/api/networth/lookups/account_types/${id}/tax-exempt`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tax_exempt: e.target.checked }),
+    });
+    if (!res.ok) showError("account_types", await apiError(res));
+    await load();
+    return;
+  }
   if (e.target.dataset.action !== "toggle") return;
   const key = e.target.closest(".config-card").dataset.key;
   const item = lookups[key].find(x => x.id === Number(e.target.closest(".lookup-item").dataset.id));

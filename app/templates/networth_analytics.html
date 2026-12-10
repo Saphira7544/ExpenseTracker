@@ -54,15 +54,15 @@
   <div class="card wide" id="currencyCard">
     <h2>Currency exposure</h2>
     <p class="card-hint">How much of your net worth is held in each currency, from each account's latest value, seen from the page's currency: everything else moves with exchange rates.
-      ETFs count in the currency they're traded in (what the companies inside earn can differ).</p>
+      ETFs count in the currency they're traded in (what the companies inside earn can differ). Accounts with an "underlying foreign-currency share" (edit the account) count that share as Foreign (via fund).</p>
     <div class="fx-summary" id="fxSummary"></div>
     <div class="fx-columns" id="fxColumns"></div>
   </div>
 
   <div class="card wide" id="emergencyCard">
     <h2>Emergency fund</h2>
-    <p class="card-hint">How many months your cash would cover your regular spending. Cash is your liquid accounts that aren't investments (ETFs can fall just when you need the money);
-      regular spending is the average of the last 12 complete months, trips left out. The usual guideline is 3 to 6 months.</p>
+    <p class="card-hint">How many months your cash would last at your usual spending. Cash is your liquid current and savings accounts, so not investments or pensions.
+      Spending is the average of the last 12 complete months, without trips. A common guideline is 3 to 6 months.</p>
     <div class="ef-layout">
       <div id="efSummary"></div>
       <div class="table-scroll"><table class="alloc-table" id="efAccounts"></table></div>
@@ -71,8 +71,27 @@
 
   <div class="card wide">
     <h2>Investments over time</h2>
-    <p class="card-hint">Accounts whose category mentions invest, stock, ETF, fund or crypto.</p>
+    <p class="card-hint">Accounts whose account type is Investment (set in Net Worth Config), cash held at the broker included.</p>
     <div class="chart-box"><canvas id="investmentChart" aria-label="Investment value over time"></canvas></div>
+  </div>
+
+  <div class="tax-section-head wide">
+    <h2>Swiss tax</h2>
+    <label>Year <select id="taxYear" aria-label="Tax year"></select></label>
+  </div>
+
+  <div class="card wide" id="taxCard">
+    <h2>Taxable wealth on 31 Dec</h2>
+    <p class="card-hint">Each account's latest value on or before 31 December, leaving out account types marked tax-exempt in Net Worth Config (2nd pillar, 3a).</p>
+    <div id="taxSummary"></div>
+    <div class="table-scroll"><table class="alloc-table tax-table" id="taxTable"></table></div>
+    <p class="tax-note">Rates are estimates; the tax return uses the Swiss tax administration's year-end rates.</p>
+  </div>
+
+  <div class="card wide" id="p3aCard">
+    <h2>Pillar 3a this year</h2>
+    <p class="card-hint">What you paid in, from the Contributions tab (Net Worth) for accounts of type Retirement - 3a, against the year's maximum.</p>
+    <div id="p3aSummary"></div>
   </div>
 </div>
 

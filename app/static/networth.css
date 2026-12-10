@@ -80,7 +80,7 @@
 .checkbox-label input { width: auto; }
 
 /* ---------- Config page ---------- */
-.config-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
+.config-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 16px; align-items: start; }
 .config-card h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; font-size: 16px; }
 .config-card h2 i { color: #94a3b8; font-size: 14px; }
 .config-card .card-hint { margin: 0 0 12px; font-size: 12px; color: #94a3b8; }
@@ -88,8 +88,11 @@
 .lookup-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid #eef0f5; }
 .lookup-item:last-child { border-bottom: none; }
 .lookup-item.inactive .lookup-name { color: #94a3b8; text-decoration: line-through; }
-.lookup-name { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: #0f172a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lookup-item input.rename { flex: 1; padding: 5px 8px; font-size: 14px; }
+/* Name and its details stack, so the full name always shows (wrapping if it must). */
+.lookup-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.lookup-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lookup-name { font-size: 14px; font-weight: 500; color: #0f172a; overflow-wrap: anywhere; }
+.lookup-item input.rename { width: 100%; box-sizing: border-box; padding: 5px 8px; font-size: 14px; }
 .usage { font-size: 11px; color: #94a3b8; white-space: nowrap; }
 .lookup-empty { padding: 14px; text-align: center; color: #94a3b8; font-size: 13px; }
 .order-btns { display: flex; flex-direction: column; }
@@ -239,3 +242,48 @@
 .nw-tiles .summary-card { align-self: stretch; display: flex; flex-direction: column; }
 .nw-tiles .summary-card .sub-value { margin-top: auto; padding-top: 4px; }
 .nw-tiles .summary-card .share-bar { margin-top: 8px; }
+
+/* Config: tax-exempt flag on account types */
+.tax-flag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #94a3b8; white-space: nowrap; cursor: pointer; padding: 2px 6px; border-radius: 999px; border: 1px solid #e2e8f0; }
+.tax-flag.on { color: #166534; background: #dcfce7; border-color: #bbf7d0; }
+.tax-flag input { margin: 0; }
+
+/* Record value: folded holdings */
+.holdings-section > summary { cursor: pointer; list-style: none; }
+.holdings-section > summary::-webkit-details-marker { display: none; }
+.holdings-section > summary::before { content: "▸ "; }
+.holdings-section[open] > summary::before { content: "▾ "; }
+
+/* Swiss tax cards */
+.tax-section-head { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
+.tax-section-head h2 { margin: 0; font-size: 18px; }
+.tax-section-head label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #475569; }
+.tax-section-head select { width: auto; padding: 5px 8px; }
+.tax-headline { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-end; margin-bottom: 10px; }
+.tax-headline .ef-months { font-size: 30px; }
+.tax-threshold { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 13px; color: #475569; }
+.tax-threshold-label { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.tax-verdict { font-weight: 700; padding: 3px 10px; border-radius: 999px; font-size: 13px; }
+.tax-verdict.above { background: #fef3c7; color: #92400e; }
+.tax-verdict.below { background: #dcfce7; color: #166534; }
+.tax-table td:first-child { white-space: nowrap; }
+.tax-note { margin: 10px 0 0; font-size: 11px; color: #94a3b8; }
+.p3a-bar { height: 12px; border-radius: 999px; background: #eef0f5; overflow: hidden; margin: 12px 0; }
+.p3a-bar span { display: block; height: 100%; background: #2a78d6; border-radius: 999px; }
+.p3a-bar span.full { background: #16a34a; }
+.p3a-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 8px; }
+.p3a-facts div { display: flex; flex-direction: column; gap: 2px; }
+.p3a-facts span { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #94a3b8; }
+.p3a-facts strong { font-size: 16px; font-variant-numeric: tabular-nums; }
+.p3a-facts strong.up { color: #16a34a; }
+.ef-verdict.down { color: #dc2626; }
+.p3a-payments { list-style: none; margin: 10px 0 0; padding: 0; font-size: 13px; }
+.p3a-payments li { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #eef0f5; font-variant-numeric: tabular-nums; }
+#p3aCard .link-btn, #taxCard .link-btn { border: none; background: none; color: #2a78d6; cursor: pointer; padding: 0; font: inherit; }
+.tax-table td.num, .tax-table th.num { white-space: nowrap; }
+#p3aSummary { max-width: 640px; }
+
+/* Account and value dialogs: inputs line up along each row whatever the label above them says. */
+#valueForm .form-grid, #accountForm .form-grid { align-items: stretch; }
+#valueForm .form-grid label:not(.checkbox-label), #accountForm .form-grid label:not(.checkbox-label) { justify-content: flex-end; }
+#valueForm .label-text .inline-link { margin-left: 6px; }

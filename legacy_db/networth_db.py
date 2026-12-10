@@ -150,5 +150,34 @@ def create_networth_tables():
         )
         """))
 
+        # Swiss wealth tax: account types whose money isn't taxable wealth (2nd pillar, 3a).
+        conn.execute(text("""
+            ALTER TABLE networth_account_types
+            ADD COLUMN IF NOT EXISTS tax_exempt BOOLEAN NOT NULL DEFAULT FALSE
+        """))
+        # Look-through currency exposure: the share (%) of an account's value that is
+        # really in foreign currencies (e.g. a CHF 3a fund holding world equities). NULL = none.
+        conn.execute(text("""
+            ALTER TABLE networth_accounts
+            ADD COLUMN IF NOT EXISTS foreign_share_pct FLOAT
+        """))
+        # Tax-free wealth threshold shown on the taxable-wealth card (a missing row = defaults).
+        conn.execute(text("""
+        CREATE TABLE IF NOT EXISTS networth_tax_settings (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            wealth_tax_threshold FLOAT NOT NULL DEFAULT 62500,
+            wealth_tax_label TEXT NOT NULL DEFAULT 'Lucerne, single'
+        )
+        """))
+        # Pillar 3a maximum contribution per calendar year (CHF).
+        conn.execute(text("""
+        CREATE TABLE IF NOT EXISTS pillar3a_limits (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            year INTEGER NOT NULL,
+            limit_chf FLOAT NOT NULL,
+            PRIMARY KEY (user_id, year)
+        )
+        """))
+
         conn.commit()
         print("✅ Net worth tables ready")

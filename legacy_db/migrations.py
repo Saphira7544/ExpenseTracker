@@ -25,9 +25,35 @@ def _once(conn, name: str) -> bool:
     ).rowcount > 0
 
 
+def _pillar_account_types(conn, user_id: int) -> None:
+    """Make sure "Retirement - 3a" exists (next to the 2nd pillar) and mark the 2nd
+    pillar and 3a as exempt from wealth tax. Only for users who use Net Worth."""
+    types = conn.execute(text("SELECT id, name, sort_order FROM networth_account_types WHERE user_id = :u"),
+                         {"u": user_id}).mappings().all()
+    if not types:
+        return
+    by_name = {t["name"].strip().lower(): t for t in types}
+    if "retirement - 3a" not in by_name:
+        second = by_name.get("retirement - 2nd pillar")
+        # Same position as the 2nd pillar: the list sorts by position, then name, so it lands right after it.
+        order = second["sort_order"] if second else max((t["sort_order"] or 0) for t in types) + 1
+        conn.execute(text("""
+            INSERT INTO networth_account_types (user_id, name, sort_order) VALUES (:u, 'Retirement - 3a', :o)
+        """), {"u": user_id, "o": order})
+    conn.execute(text("""
+        UPDATE networth_account_types SET tax_exempt = TRUE
+        WHERE user_id = :u AND LOWER(TRIM(name)) IN ('retirement - 2nd pillar', 'retirement - 3a')
+    """), {"u": user_id})
+
+
 def run_data_migrations():
     with get_engine().connect() as conn:
         user_ids = [r[0] for r in conn.execute(text("SELECT id FROM users ORDER BY id")).all()]
+
+        # Swiss pillars: the 3a account type, and 2nd pillar / 3a exempt from wealth tax.
+        for user_id in user_ids:
+            if _once(conn, f"pillar_account_types:user:{user_id}"):
+                _pillar_account_types(conn, user_id)
 
         # Every user starts with the built-in bank formats (new users get them on registration).
         for user_id in user_ids:

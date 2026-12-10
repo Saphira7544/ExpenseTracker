@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import Optional
 from app.core.dependencies import get_current_user
 from app.services.networth import (
@@ -9,6 +9,7 @@ from app.services.networth import (
     create_lookup,
     update_lookup,
     delete_lookup,
+    set_account_type_tax_exempt,
     create_account,
     update_account,
     delete_account,
@@ -66,6 +67,10 @@ class AccountPayload(BaseModel):
     liquidity_status_id: Optional[int] = None
     ticker_symbol: Optional[str] = None
     is_active: bool = True
+    foreign_share_pct: Optional[float] = Field(default=None, ge=0, le=100)
+
+class TaxExemptPayload(BaseModel):
+    tax_exempt: bool
 
 class ValuationPayload(BaseModel):
     account_id: int
@@ -175,6 +180,12 @@ def update_lookup_item(table_key: str, item_id: int, payload: LookupUpdate, user
         raise HTTPException(status_code=409, detail=str(exc))
     if not ok:
         raise HTTPException(status_code=404, detail="Lookup item not found")
+    return {"status": "ok"}
+
+@router.put("/api/networth/lookups/account_types/{item_id}/tax-exempt")
+def set_tax_exempt(item_id: int, payload: TaxExemptPayload, user: dict = Depends(get_current_user)):
+    if not set_account_type_tax_exempt(user["id"], item_id, payload.tax_exempt):
+        raise HTTPException(status_code=404, detail="Account type not found")
     return {"status": "ok"}
 
 @router.delete("/api/networth/lookups/{table_key}/{item_id}")

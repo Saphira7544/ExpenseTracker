@@ -53,9 +53,10 @@ def account_belongs_to_user(user_id: int, account_id: int) -> bool:
 
 def list_lookup(table_key: str, user_id: int) -> list[dict]:
     table, value_col = LOOKUP_TABLES[table_key]
+    extra = ", tax_exempt" if table_key == "account_types" else ""
     with engine.connect() as conn:
         rows = conn.execute(text(f"""
-            SELECT id, {value_col} AS value, sort_order, is_active
+            SELECT id, {value_col} AS value, sort_order, is_active{extra}
             FROM {table}
             WHERE user_id = :user_id
             ORDER BY sort_order, {value_col}
@@ -108,6 +109,14 @@ def _update_lookup(table_key: str, user_id: int, item_id: int, value: str, sort_
         conn.commit()
         return result.rowcount > 0
 
+def set_account_type_tax_exempt(user_id: int, type_id: int, tax_exempt: bool) -> bool:
+    with engine.connect() as conn:
+        n = conn.execute(text("""
+            UPDATE networth_account_types SET tax_exempt = :tax_exempt WHERE id = :id AND user_id = :user_id
+        """), {"tax_exempt": tax_exempt, "id": type_id, "user_id": user_id}).rowcount
+        conn.commit()
+    return n > 0
+
 def delete_lookup(table_key: str, user_id: int, item_id: int) -> bool:
     table, _ = LOOKUP_TABLES[table_key]
     try:
@@ -133,6 +142,7 @@ def list_accounts(user_id: int) -> list[dict]:
                 a.account_name,
                 a.ticker_symbol,
                 a.is_active,
+                a.foreign_share_pct,
                 a.institution_id,
                 i.name AS institution,
                 a.asset_category_id,
@@ -160,12 +170,12 @@ def create_account(user_id: int, payload: dict) -> int:
             INSERT INTO networth_accounts (
                 user_id, account_name, institution_id, asset_category_id,
                 account_type_id, currency_id, liquidity_status_id,
-                ticker_symbol, is_active
+                ticker_symbol, is_active, foreign_share_pct
             )
             VALUES (
                 :user_id, :account_name, :institution_id, :asset_category_id,
                 :account_type_id, :currency_id, :liquidity_status_id,
-                :ticker_symbol, :is_active
+                :ticker_symbol, :is_active, :foreign_share_pct
             )
             RETURNING id
         """), {
@@ -178,6 +188,7 @@ def create_account(user_id: int, payload: dict) -> int:
             "liquidity_status_id": payload.get("liquidity_status_id"),
             "ticker_symbol": (payload.get("ticker_symbol") or "").strip() or None,
             "is_active": payload.get("is_active", True),
+            "foreign_share_pct": payload.get("foreign_share_pct"),
         })
         conn.commit()
         return result.scalar()
@@ -194,7 +205,8 @@ def update_account(user_id: int, account_id: int, payload: dict) -> bool:
                 currency_id = :currency_id,
                 liquidity_status_id = :liquidity_status_id,
                 ticker_symbol = :ticker_symbol,
-                is_active = :is_active
+                is_active = :is_active,
+                foreign_share_pct = :foreign_share_pct
             WHERE id = :id AND user_id = :user_id
         """), {
             "id": account_id,
@@ -207,6 +219,7 @@ def update_account(user_id: int, account_id: int, payload: dict) -> bool:
             "liquidity_status_id": payload.get("liquidity_status_id"),
             "ticker_symbol": (payload.get("ticker_symbol") or "").strip() or None,
             "is_active": payload.get("is_active", True),
+            "foreign_share_pct": payload.get("foreign_share_pct"),
         })
         conn.commit()
         return result.rowcount > 0

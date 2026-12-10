@@ -213,7 +213,10 @@ async function loadCategories() {
     CATEGORIES = await res.json();
 }
 let currentSplitId = null;
-let currentSplitAmount = 0;
+let currentSplitAmount = 0;   // the transaction's amount, signed (negative = money out)
+// Parts are stored relative to the transaction's direction (positive = same way as it);
+// the dialog shows them with their real sign, like the table does.
+let currentSplitSign = 1;
 let pageSize = 50;
 let currentOffset = 0;
 let lastRowCount = 0;
@@ -689,7 +692,7 @@ function addSplitRow(part = null) {
   row.innerHTML = `
     <select class="split-category" aria-label="Category">${options(CATEGORIES, part?.category)}</select>
     <input type="number" class="split-amount" placeholder="Amount" step="0.01" aria-label="Amount"
-           value="${part ? Number(part.amount).toFixed(2) : ""}">
+           value="${part ? (Number(part.amount) * currentSplitSign).toFixed(2) : ""}">
     <input type="month" class="split-month" aria-label="Counts in month (optional)"
            title="Counts in this month (optional)" value="${esc(part?.counts_in || "")}">
     <input type="text" class="split-note" placeholder="Note (optional)" aria-label="Note" value="${esc(part?.note || "")}">
@@ -708,7 +711,7 @@ function updateAllocatedDisplay() {
   document.getElementById("splitAllocated").textContent = formatAmount(sum);
   const leftEl = document.getElementById("splitLeft");
   leftEl.textContent = formatAmount(left);
-  leftEl.style.color = left < -0.005 ? "#dc2626" : "";
+  leftEl.style.color = left * currentSplitSign < -0.005 ? "#dc2626" : "";   // allocated more than the total
 }
 
 // existingParts: the current split when editing (null for a new split).
@@ -716,16 +719,12 @@ function updateAllocatedDisplay() {
 function splitGuide(amount) {
   const paid = amount < 0;
   return `
-    <strong>${paid ? "You paid this (money out)" : "You received this (money in)"}. Which sign to use:</strong>
+    <strong>${paid ? "You paid this (money out)" : "You received this (money in)"}. Signs work like in the table:</strong>
     <dl>
-      <dt class="amount-positive">Positive</dt>
-      <dd>${paid
-        ? "Your spending, e.g. your share of what someone paid for you (Splitwise: <em>they lent you</em>)"
-        : "Money coming back, e.g. someone's share of what you paid (Splitwise: <em>you lent them</em>)"}</dd>
       <dt class="amount-negative">Negative</dt>
-      <dd>${paid
-        ? "Money coming back, e.g. someone's share of what you paid (Splitwise: <em>you lent them</em>)"
-        : "Your spending, e.g. your share of what someone paid for you (Splitwise: <em>they lent you</em>)"}</dd>
+      <dd>Money out: your spending, e.g. your share of what someone paid for you (Splitwise: <em>they lent you</em>)</dd>
+      <dt class="amount-positive">Positive</dt>
+      <dd>Money coming back, e.g. someone's share of what you paid (Splitwise: <em>you lent them</em>)</dd>
     </dl>
     <p>Settling up? <em>Left</em> should end at 0.00.</p>`;
 }
@@ -734,7 +733,8 @@ function splitGuide(amount) {
 function openSplitDialog(tx, existingParts = null) {
   document.getElementById("splitGuide").innerHTML = splitGuide(parseFloat(tx.amount));
   currentSplitId = tx.transactionid;
-  currentSplitAmount = Math.abs(parseFloat(tx.amount));
+  currentSplitAmount = parseFloat(tx.amount);
+  currentSplitSign = currentSplitAmount < 0 ? -1 : 1;
   const editing = Array.isArray(existingParts) && existingParts.length > 0;
   document.getElementById("splitTitle").textContent = editing ? "Edit split" : "Split transaction";
   document.getElementById("splitDescription").textContent = `${formatDate(tx.date)} · ${tx.description}`;
@@ -862,7 +862,8 @@ document.getElementById("saveSplitBtn").onclick = async () => {
   const rows = document.querySelectorAll("#splitRows > div");
   const splits = Array.from(rows).map(r => ({
     category: r.querySelector(".split-category").value,
-    amount: Math.round(parseFloat(r.querySelector(".split-amount").value || 0) * 100) / 100,
+    // Back to the stored form: relative to the transaction's direction.
+    amount: Math.round(parseFloat(r.querySelector(".split-amount").value || 0) * currentSplitSign * 100) / 100,
     note: r.querySelector(".split-note").value.trim() || null,
     counts_in: r.querySelector(".split-month").value || null,
   })).filter(s => s.amount !== 0);
@@ -872,8 +873,9 @@ document.getElementById("saveSplitBtn").onclick = async () => {
     document.getElementById("splitError").textContent = "Add at least one part with an amount.";
     return;
   }
-  if (sum > currentSplitAmount + 0.01) {
-    document.getElementById("splitError").textContent = `Allocated ${sum.toFixed(2)} exceeds total ${currentSplitAmount.toFixed(2)}`;
+  if (sum > Math.abs(currentSplitAmount) + 0.01) {
+    document.getElementById("splitError").textContent =
+      `Allocated ${(sum * currentSplitSign).toFixed(2)} goes beyond the total ${currentSplitAmount.toFixed(2)}`;
     return;
   }
 

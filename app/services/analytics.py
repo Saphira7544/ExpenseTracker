@@ -368,13 +368,26 @@ def get_swiss_tax(user_id: int, year: int) -> dict:
             LEFT JOIN networth_account_types at ON a.account_type_id = at.id
             WHERE v.user_id = :u AND a.is_active
         """), {"u": user_id}).mappings().all()
+        # Paid into a 3a account, or into an institution whose accounts are all 3a
+        # (e.g. Finpension, as the bank-transfer import records it).
         contributions = conn.execute(text("""
-            SELECT k.contribution_date, k.amount, k.currency, a.account_name
+            SELECT k.contribution_date, k.amount, k.currency, COALESCE(a.account_name, i.name) AS account_name
             FROM networth_contributions k
-            JOIN networth_accounts a ON k.account_id = a.id
-            JOIN networth_account_types at ON a.account_type_id = at.id
-            WHERE k.user_id = :u AND LOWER(TRIM(at.name)) = 'retirement - 3a'
+            LEFT JOIN networth_accounts a ON k.account_id = a.id
+            LEFT JOIN networth_account_types at ON a.account_type_id = at.id
+            LEFT JOIN networth_institutions i ON k.institution_id = i.id
+            WHERE k.user_id = :u
               AND EXTRACT(YEAR FROM k.contribution_date) = :y
+              AND (
+                LOWER(TRIM(at.name)) = 'retirement - 3a'
+                OR (k.institution_id IS NOT NULL AND NOT EXISTS (
+                      SELECT 1 FROM networth_accounts a2
+                      LEFT JOIN networth_account_types t2 ON a2.account_type_id = t2.id
+                      WHERE a2.institution_id = k.institution_id AND a2.user_id = :u
+                        AND LOWER(TRIM(COALESCE(t2.name, ''))) <> 'retirement - 3a')
+                    AND EXISTS (SELECT 1 FROM networth_accounts a3
+                                WHERE a3.institution_id = k.institution_id AND a3.user_id = :u))
+              )
         """), {"u": user_id, "y": year}).mappings().all()
         limits = {r[0]: float(r[1]) for r in conn.execute(
             text("SELECT year, limit_chf FROM pillar3a_limits WHERE user_id = :u"), {"u": user_id}).all()}

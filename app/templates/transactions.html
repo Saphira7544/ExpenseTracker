@@ -61,6 +61,13 @@
         <option value="negative">Money out</option>
       </select>
     </label>
+    <label>Trip
+      <select id="tripFilter">
+        <option value="">Any or none</option>
+        <option value="any">On a trip</option>
+        <option value="none">Not on a trip</option>
+      </select>
+    </label>
     <label>Min amount
       <input type="number" id="minAmount" step="0.01" min="0" placeholder="0.00">
     </label>
@@ -74,6 +81,8 @@
   <span id="selectedCount" style="font-size:13px; color:#374151; margin-right:12px;"></span>
   <select id="bulkCategorySelect" style="width:auto; display:inline-block;"></select>
   <button class="primary" id="bulkApplyBtn" style="margin-left:8px;">Apply to selected</button>
+  <select id="bulkTripSelect" style="width:auto; display:inline-block; margin-left:16px;" aria-label="Trip"></select>
+  <button class="secondary" id="bulkTripBtn" style="margin-left:8px;"><i class="fa-solid fa-plane-departure"></i> Set trip</button>
   <button class="secondary" id="bulkClearBtn" style="margin-left:8px;">Clear selection</button>
   <button class="danger" id="bulkDeleteBtn" style="margin-left:8px;"><i class="fa-solid fa-trash"></i> Delete selected</button>
 </div>
@@ -148,6 +157,9 @@
         </label>
         <label class="span-2">Category
           <select id="txCategory"></select>
+        </label>
+        <label class="span-all">Trip <span class="small-muted">(optional)</span>
+          <select id="txTrip"></select>
         </label>
         <label class="span-all">Counts in month <span class="small-muted">(optional)</span>
           <input type="month" id="txCountsIn" aria-describedby="txCountsInHelp">
@@ -238,6 +250,36 @@ function initCategorySelects() {
     `<option value="">Uncategorized (let rules decide)</option>` + options(CATEGORIES);
 }
 
+// ---------- Trips: tag on the row, filter, bulk "Set trip", field in the edit dialog ----------
+let TRIPS = [];
+const tripById = id => TRIPS.find(t => t.id === id);
+
+async function loadTrips() {
+  const res = await fetch("/api/trips/names");
+  TRIPS = res.ok ? await res.json() : [];
+  const tripOptions = TRIPS.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
+  const filter = document.getElementById("tripFilter");
+  const current = filter.value;
+  filter.innerHTML = `<option value="">Any or none</option><option value="any">On a trip</option><option value="none">Not on a trip</option>`
+    + (TRIPS.length ? `<optgroup label="Trip">${tripOptions}</optgroup>` : "");
+  filter.value = current;
+  document.getElementById("bulkTripSelect").innerHTML = `<option value="">Trip…</option>${tripOptions}<option value="remove">No trip (remove)</option>`;
+  document.getElementById("txTrip").innerHTML = `<option value="">None</option>${tripOptions}`;
+}
+
+function tripTag(tripId) {
+  const trip = tripId != null && tripById(tripId);
+  return trip ? `<a class="trip-tag" href="/trips#${trip.id}" title="On the trip ${esc(trip.name)}"><i class="fa-solid fa-plane-departure" aria-hidden="true"></i>${esc(trip.name)}</a>` : "";
+}
+
+async function setTrip(ids, tripId) {
+  const res = await fetch("/api/trips/tag", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ transaction_ids: ids, trip_id: tripId }),
+  });
+  return res.ok;
+}
+
 // Rebuilt after adding/editing, since a new account or category may appear.
 async function loadFilters() {
   const res = await fetch("/api/transactions/filters");
@@ -291,6 +333,7 @@ function rowHtml(tx) {
     <td class="col-date">${esc(formatDate(tx.date))}${countsInTag(tx.counts_in)}</td>
     <td>
       <div class="tx-desc" title="${esc(tx.description)}">${esc(tx.description)}${isManualEntry ? '<span class="tx-pill">Manual</span>' : ''}</div>
+      ${tripTag(tx.trip_id)}
     </td>
     <td>${esc(tx.account)}</td>
     <td>
@@ -377,6 +420,8 @@ async function loadTransactions() {
   if (maxAmount) params.append("max_amount", maxAmount);
   if (dateFrom) params.append("date_from", dateFrom);
   if (dateTo) params.append("date_to", dateTo);
+  const trip = document.getElementById("tripFilter").value;
+  if (trip) params.append("trip", trip);
 
   params.append("limit", pageSize);
   params.append("offset", currentOffset);
@@ -510,6 +555,7 @@ function openTxDialog(tx = null) {
   }
 
   document.getElementById("txCountsIn").value = tx?.counts_in || "";
+  document.getElementById("txTrip").value = tx?.trip_id ?? "";
 
   // A split's parts must keep adding up, so amount/direction/category are locked.
   form.querySelectorAll('input[name="txDirection"]').forEach(r => r.disabled = isSplit);
@@ -596,6 +642,9 @@ document.getElementById("txForm").onsubmit = async (e) => {
       errorEl.textContent = apiErrorMessage(await res.json().catch(() => ({})), res.status);
       return;
     }
+    const saved = editingTx ? editingTx : await res.json();
+    const tripId = document.getElementById("txTrip").value ? Number(document.getElementById("txTrip").value) : null;
+    if ((saved.trip_id ?? null) !== tripId) await setTrip([saved.transactionid], tripId);
     closeTxDialog();
     await loadFilters();
     loadTransactions();
@@ -927,12 +976,24 @@ document.getElementById("bulkApplyBtn").onclick = async () => {
   }
 };
 
+document.getElementById("bulkTripBtn").onclick = async () => {
+  const value = document.getElementById("bulkTripSelect").value;
+  if (selectedIds.size === 0 || !value) return;
+  if (!await setTrip(Array.from(selectedIds), value === "remove" ? null : Number(value))) {
+    alert("Couldn't set the trip.");
+    return;
+  }
+  document.getElementById("bulkTripSelect").value = "";
+  selectedIds.clear();
+  loadTransactions();
+};
+
 // ---------- Filters & pagination ----------
 
 // ---------- Filters: Enter or leaving a field applies them; menus and dates apply at once ----------
-const FILTER_IDS = ["searchInput", "accountFilter", "categoryFilter", "splitFilter", "signFilter",
+const FILTER_IDS = ["searchInput", "accountFilter", "categoryFilter", "splitFilter", "signFilter", "tripFilter",
                     "minAmount", "maxAmount", "dateFrom", "dateTo"];
-const MORE_FILTER_IDS = ["splitFilter", "signFilter", "minAmount", "maxAmount"];
+const MORE_FILTER_IDS = ["splitFilter", "signFilter", "tripFilter", "minAmount", "maxAmount"];
 const fromInput = document.getElementById("dateFrom");
 const toInput = document.getElementById("dateTo");
 let appliedFilters = null;
@@ -1058,7 +1119,7 @@ document.getElementById("resetFilterBtn").onclick = () => {
 // Links from other pages (e.g. Monthly's "Open in Transactions") prefill the filters.
 function applyFiltersFromUrl() {
   const params = new URLSearchParams(location.search);
-  const fields = { search: "searchInput", category: "categoryFilter", date_from: "dateFrom", date_to: "dateTo" };
+  const fields = { search: "searchInput", category: "categoryFilter", date_from: "dateFrom", date_to: "dateTo", trip: "tripFilter" };
   Object.entries(fields).forEach(([param, id]) => {
     if (params.has(param)) document.getElementById(id).value = params.get(param);
   });
@@ -1066,7 +1127,7 @@ function applyFiltersFromUrl() {
 
 loadCategories().then(async () => {
     initCategorySelects();
-    await loadFilters();
+    await Promise.all([loadFilters(), loadTrips()]);
     applyFiltersFromUrl();
     previousFrom = fromInput.value;
     showMoreFilters(MORE_FILTER_IDS.some(id => document.getElementById(id).value));

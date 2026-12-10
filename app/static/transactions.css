@@ -207,3 +207,9 @@
 
 /* A split part that matches the search or category filter */
 .tx-table tr.split-detail.part-match td:not(:nth-child(-n+2)) { background: #fef9c3; }
+
+/* Trip tag on a transaction row */
+.trip-tag { display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; padding: 1px 8px; border-radius: 999px;
+  background: #e0f2fe; color: #0369a1; font-size: 11px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.trip-tag:hover { background: #bae6fd; }
+.trip-tag i { font-size: 10px; }

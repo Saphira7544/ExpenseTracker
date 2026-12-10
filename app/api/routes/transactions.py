@@ -136,13 +136,14 @@ def list_transactions(
     min_amount: Optional[float] = None,
     max_amount: Optional[float] = None,
     split_status: Optional[str] = None,
+    trip: Optional[str] = None,  # a trip's id, 'any' or 'none'
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
     user: dict = Depends(get_current_user),
 ):
     return get_transactions(
         user["id"], account, category, search, date_from, date_to,
-        amount_sign, min_amount, max_amount, split_status, limit, offset
+        amount_sign, min_amount, max_amount, split_status, limit, offset, trip
     )
 
 @router.get("/api/transactions/uncategorized-count")
@@ -232,11 +233,12 @@ def transactions_count(
     min_amount: Optional[float] = None,
     max_amount: Optional[float] = None,
     split_status: Optional[str] = None,
+    trip: Optional[str] = None,
     user: dict = Depends(get_current_user)
 ):
     total = count_transactions(
         user["id"], account, category, search, date_from, date_to,
-        amount_sign, min_amount, max_amount, split_status
+        amount_sign, min_amount, max_amount, split_status, trip
     )
     return {"total": total}
 

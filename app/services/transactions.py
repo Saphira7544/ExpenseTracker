@@ -11,7 +11,7 @@ _SPLIT_PART_MATCHES = """(category = 'Split' AND EXISTS (
 
 
 def _filter_clause(user_id, account=None, category=None, search=None, date_from=None, date_to=None,
-                   amount_sign=None, min_amount=None, max_amount=None, split_status=None):
+                   amount_sign=None, min_amount=None, max_amount=None, split_status=None, trip=None):
     """WHERE clause + params shared by the list and count queries.
 
     Search and category also look inside split transactions: a split shows up
@@ -54,13 +54,21 @@ def _filter_clause(user_id, account=None, category=None, search=None, date_from=
     elif split_status == "not_split":
         where += " AND (category IS NULL OR category != 'Split')"
 
+    if trip == "any":
+        where += " AND trip_id IS NOT NULL"
+    elif trip == "none":
+        where += " AND trip_id IS NULL"
+    elif trip and str(trip).isdigit():
+        where += " AND trip_id = :trip_id"
+        params["trip_id"] = int(trip)
+
     return where, params
 
 def get_transactions(user_id, account=None, category=None, search=None, date_from=None, date_to=None,
                       amount_sign=None, min_amount=None, max_amount=None, split_status=None,
-                      limit=50, offset=0):
+                      limit=50, offset=0, trip=None):
     where, params = _filter_clause(user_id, account, category, search, date_from, date_to,
-                                   amount_sign, min_amount, max_amount, split_status)
+                                   amount_sign, min_amount, max_amount, split_status, trip)
     query = f"SELECT * FROM transactions {where} ORDER BY date DESC, transactionId ASC LIMIT :limit OFFSET :offset"
     params["limit"] = limit
     params["offset"] = offset
@@ -70,9 +78,9 @@ def get_transactions(user_id, account=None, category=None, search=None, date_fro
     return [dict(r) for r in rows]
 
 def count_transactions(user_id, account=None, category=None, search=None, date_from=None, date_to=None,
-                        amount_sign=None, min_amount=None, max_amount=None, split_status=None):
+                        amount_sign=None, min_amount=None, max_amount=None, split_status=None, trip=None):
     where, params = _filter_clause(user_id, account, category, search, date_from, date_to,
-                                   amount_sign, min_amount, max_amount, split_status)
+                                   amount_sign, min_amount, max_amount, split_status, trip)
     with engine.connect() as conn:
         return conn.execute(text(f"SELECT COUNT(*) FROM transactions {where}"), params).scalar()
 

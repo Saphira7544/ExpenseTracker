@@ -10,9 +10,10 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from legacy_db.db import create_db, create_splits_table, create_rules_table, create_users_and_ownership
 from legacy_db.networth_db import create_networth_tables
 from legacy_db.settings_db import create_settings_tables
+from legacy_db.trips_db import create_trips_table
 from legacy_db.migrations import run_data_migrations
 
-from app.api.routes import uploads, transactions, rules, auth, networth, analytics, categories, settings as settings_routes, bank_formats, system, sheet
+from app.api.routes import uploads, transactions, rules, auth, networth, analytics, categories, settings as settings_routes, bank_formats, system, sheet, trips
 from app.core.config import settings
 from app.core.dependencies import get_current_user
 
@@ -27,6 +28,7 @@ async def lifespan(app: FastAPI):
     create_rules_table()  
     create_networth_tables()
     create_settings_tables()
+    create_trips_table()
     run_data_migrations()
     yield
 
@@ -43,6 +45,7 @@ app.include_router(settings_routes.router)
 app.include_router(bank_formats.router)
 app.include_router(system.router)
 app.include_router(sheet.router)
+app.include_router(trips.router)
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -101,6 +104,10 @@ async def networth_analytics_page(request: Request, user: dict = Depends(get_cur
         "networth_analytics.html",
         {"active_page": "networth_charts", "user": user}
     )
+
+@app.get("/trips")
+async def trips_page(request: Request, user: dict = Depends(get_current_user)):
+    return templates.TemplateResponse(request, "trips.html", {"active_page": "trips", "user": user})
 
 @app.get("/monthly")
 async def monthly_page(request: Request, user: dict = Depends(get_current_user)):

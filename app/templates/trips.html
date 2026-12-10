@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block content %}
+<link rel="stylesheet" href="{{ static_url('dialogs.css') }}">
+<link rel="stylesheet" href="{{ static_url('trips.css') }}">
+
+<!-- All trips -->
+<section id="listView">
+  <div class="page-header">
+    <div>
+      <h1>Trips</h1>
+      <p class="page-subtitle">Set up a trip, tag its expenses, and see what it cost.</p>
+    </div>
+    <div class="header-actions">
+      <button class="primary" id="newTripBtn"><i class="fa-solid fa-plus"></i>New trip</button>
+    </div>
+  </div>
+  <div class="trip-grid" id="tripGrid"></div>
+</section>
+
+<!-- One trip -->
+<section id="detailView" hidden>
+  <a href="#" class="trip-back" id="backLink"><i class="fa-solid fa-arrow-left"></i> All trips</a>
+  <div class="page-header">
+    <div>
+      <h1 id="tripName"></h1>
+      <p class="page-subtitle" id="tripDates"></p>
+    </div>
+    <div class="header-actions">
+      <button class="secondary" id="editTripBtn"><i class="fa-solid fa-pen"></i>Edit</button>
+      <button class="secondary danger-text" id="deleteTripBtn"><i class="fa-solid fa-trash"></i>Delete</button>
+      <button class="primary" id="addExpensesBtn"><i class="fa-solid fa-plus"></i>Add expenses</button>
+    </div>
+  </div>
+  <p class="trip-notes" id="tripNotes" hidden></p>
+
+  <div class="trip-tiles" id="tripTiles"></div>
+
+  <div class="trip-layout">
+    <div class="card">
+      <h2>By category</h2>
+      <div id="tripCategories"></div>
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <h2>Expenses</h2>
+        <a class="small-link" id="openInTransactions" href="#">Open in Transactions <i class="fa-solid fa-arrow-up-right-from-square"></i></a>
+      </div>
+      <div class="table-scroll">
+        <table class="trip-table">
+          <thead><tr><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th><th class="num" id="convertedHead"></th><th><span class="sr-only">Remove</span></th></tr></thead>
+          <tbody id="tripExpenses"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- New / edit trip -->
+<div class="modal-overlay" id="tripModal">
+  <div class="modal-box dialog-box" role="dialog" aria-modal="true" aria-labelledby="tripModalTitle" style="width:540px;">
+    <div class="dialog-header">
+      <h1 id="tripModalTitle">New trip</h1>
+      <button type="button" class="icon-btn small" data-close title="Close"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <form id="tripForm" novalidate>
+      <div class="form-grid">
+        <label class="span-all">Name <input type="text" id="tripNameInput" placeholder="e.g. Japan 2027" required></label>
+        <label>Starts <input type="date" id="tripStart" required></label>
+        <label>Ends <input type="date" id="tripEnd" required></label>
+        <label>Currency <select id="tripCurrency"><option>CHF</option><option>EUR</option></select></label>
+        <label>Budget <span class="field-hint">optional</span> <input type="number" step="any" min="0" id="tripBudget" placeholder="e.g. 4000"></label>
+        <label class="span-2">Notes <span class="field-hint">optional</span> <input type="text" id="tripNotesInput" placeholder="e.g. with Francisco"></label>
+      </div>
+      <p class="small-muted trip-form-hint">Totals are shown in the trip's currency, each expense at the rate of the day it was paid.</p>
+      <p class="form-error" id="tripError" role="alert"></p>
+      <div class="dialog-footer">
+        <div class="spacer"></div>
+        <button type="button" class="secondary" data-close>Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Add expenses -->
+<div class="modal-overlay" id="pickModal">
+  <div class="modal-box dialog-box" role="dialog" aria-modal="true" aria-labelledby="pickTitle" style="width:760px;">
+    <div class="dialog-header">
+      <h1 id="pickTitle">Add expenses</h1>
+      <button type="button" class="icon-btn small" data-close title="Close"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <p class="dialog-note">Money out that isn't on a trip yet. Starts with the trip's dates plus a week; widen the dates for things booked earlier, like flights.</p>
+    <div class="pick-filters">
+      <input type="date" id="pickFrom" aria-label="From">
+      <span class="small-muted">to</span>
+      <input type="date" id="pickTo" aria-label="To">
+      <input type="search" id="pickSearch" placeholder="Search, then Enter" aria-label="Search descriptions">
+    </div>
+    <div class="pick-list table-scroll">
+      <table class="trip-table">
+        <thead><tr><th><input type="checkbox" id="pickAll" aria-label="Select all"></th><th>Date</th><th>Description</th><th>Category</th><th class="num">Amount</th></tr></thead>
+        <tbody id="pickBody"></tbody>
+      </table>
+    </div>
+    <p class="form-error" id="pickError" role="alert"></p>
+    <div class="dialog-footer">
+      <span class="small-muted" id="pickSummary"></span>
+      <div class="spacer"></div>
+      <button type="button" class="secondary" data-close>Cancel</button>
+      <button type="button" class="primary" id="pickAddBtn">Add selected</button>
+    </div>
+  </div>
+</div>
+
+<script src="{{ static_url('trips.js') }}"></script>
+{% endblock %}
